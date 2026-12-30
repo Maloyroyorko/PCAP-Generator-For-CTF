@@ -13,11 +13,31 @@
 
 **Developed by Maloy Roy Orko | [Web Security Insights](https://www.websecurityinsights.my.id/)**
 
-[Download Windows releases](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/releases) · [Windows build](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/actions) · [Report an issue](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/issues)
+[![Windows EXE releases](https://img.shields.io/badge/Windows-EXE%20Releases-black?logo=windows)](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/releases) [![Installer script](https://img.shields.io/badge/Download-Installer%20Script-black?logo=powershell)](https://raw.githubusercontent.com/Maloyroyorko/PCAP-Generator-For-CTF/main/Install-WSI-PCAP-Generator.ps1)
+
+[Windows build status](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/actions/runs/52808090396) · [Source code](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/archive/refs/heads/main.zip) · [Report an issue](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/issues)
 
 </div>
 
 ## Download and install
+
+### Standalone installer script
+
+[Download Install-WSI-PCAP-Generator.ps1](https://raw.githubusercontent.com/Maloyroyorko/PCAP-Generator-For-CTF/main/Install-WSI-PCAP-Generator.ps1). Run it from PowerShell in the download directory:
+
+```powershell
+.\Install-WSI-PCAP-Generator.ps1
+```
+
+The script downloads the versioned setup EXE and checks its SHA-256 against the published manifest before asking whether to launch the installation wizard. If the Windows release has not been published yet, install Python 3.12 x64 and Inno Setup 6, then build from the pinned source with:
+
+```powershell
+.\Install-WSI-PCAP-Generator.ps1 -BuildFromSource
+```
+
+If Windows blocks the downloaded script, review the file before running it. The wizard lets you select any writable C:, D:, E: or other drive location.
+
+### Windows EXE (release assets)
 
 Choose the Windows installer or the portable application in the [Releases](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/releases) section when a successful build has published them.
 
