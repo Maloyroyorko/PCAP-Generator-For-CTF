@@ -1,0 +1,13 @@
+{
+  "variant": "HTTP ZIP attachment",
+  "difficulty": "Medium",
+  "format": "pcap",
+  "seed": 20261230,
+  "main_flag": "WSI{sample_flag}",
+  "decoy_flag": "WSI{draft_clue}",
+  "hint": "Open the ZIP containing a fictional text document.",
+  "packet_count": 56,
+  "evidence_packet_start": 28,
+  "evidence_packet_end": 28,
+  "synthetic": true
+}

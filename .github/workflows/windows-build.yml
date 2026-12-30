@@ -1,0 +1,65 @@
+name: Windows release build
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - shell: pwsh
+        run: choco install innosetup --yes --no-progress
+      - shell: pwsh
+        run: ./build-windows.ps1
+      - name: Test portable executable and installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $portable = Start-Process -FilePath (Resolve-Path 'dist/WSI-PCAP-Generator.exe') -ArgumentList '--self-test' -Wait -PassThru
+          if ($portable.ExitCode -ne 0) { throw "Portable smoke test failed" }
+          $target = Join-Path $env:RUNNER_TEMP 'WSI Test Install'
+          $setup = Start-Process -FilePath (Resolve-Path 'release/WSI-PCAP-Generator-Setup-v1.1.0.exe') -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$target`"" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Installer failed" }
+          $installed = Join-Path $target 'WSI-PCAP-Generator.exe'
+          if (-not (Test-Path -LiteralPath $installed)) { throw "Installed EXE missing" }
+          $smoke = Start-Process -FilePath $installed -ArgumentList '--self-test' -Wait -PassThru
+          if ($smoke.ExitCode -ne 0) { throw "Installed program smoke test failed" }
+          $uninstall = Start-Process -FilePath (Join-Path $target 'unins000.exe') -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0 -or (Test-Path -LiteralPath $installed)) { throw "Uninstall failed" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WSI-PCAP-Generator-Windows
+          path: |
+            release/*.exe
+            release/SHA256SUMS.txt
+            dist/*.exe
+          if-no-files-found: error
+  release:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: WSI-PCAP-Generator-Windows
+          path: artifacts
+      - name: Publish Windows assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view v1.1.0 >/dev/null 2>&1; then
+            echo "Release v1.1.0 already exists; leaving existing release unchanged."
+          else
+            gh release create v1.1.0 --target "${{ github.sha }}" --title "WSI PCAP CTF Generator v1.1.0" --notes "40 offline synthetic challenge templates, PCAP/PCAPNG output, Windows installer, and portable EXE. Unsigned binaries." artifacts/release/WSI-PCAP-Generator-Setup-v1.1.0.exe artifacts/dist/WSI-PCAP-Generator.exe artifacts/release/SHA256SUMS.txt
+          fi

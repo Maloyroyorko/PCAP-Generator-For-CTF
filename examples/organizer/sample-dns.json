@@ -1,0 +1,13 @@
+{
+  "variant": "DNS TXT answer",
+  "difficulty": "Medium",
+  "format": "pcap",
+  "seed": 20261230,
+  "main_flag": "WSI{sample_flag}",
+  "decoy_flag": "WSI{draft_clue}",
+  "hint": "Inspect the DNS TXT answer.",
+  "packet_count": 48,
+  "evidence_packet_start": 24,
+  "evidence_packet_end": 24,
+  "synthetic": true
+}

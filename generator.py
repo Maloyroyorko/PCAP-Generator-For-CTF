@@ -1,0 +1,284 @@
+"""Offline synthetic network capture writer. No sockets or live traffic."""
+import base64
+import csv
+import io
+import gzip
+import html
+import zipfile
+import hashlib
+import json
+import random
+import struct
+from dataclasses import dataclass
+from urllib.parse import urlencode
+
+CATALOG = {
+    "HTTP response body": "Read the response body.",
+    "HTTP response header": "Inspect the custom response header.",
+    "HTTP JSON document": "Read the JSON value in the response.",
+    "HTTP form submission": "Inspect the URL-encoded fictional form.",
+    "HTTP Base64 document": "Decode the Base64 response body.",
+    "HTTP hexadecimal document": "Decode the hexadecimal response body.",
+    "TCP text conversation": "Follow the TCP stream.",
+    "TCP segmented response": "Reassemble the TCP stream.",
+    "UDP telemetry": "Inspect the synthetic telemetry records.",
+    "UDP JSON records": "Read the JSON records in UDP.",
+    "UDP CSV records": "Read the CSV rows in UDP.",
+    "DNS TXT answer": "Inspect the DNS TXT answer.",
+    "ICMP echo payload": "Inspect the echo payload.",
+    "SMTP fictional message": "Read the synthetic email message.",
+    "HTTP downloadable document": "Inspect the downloaded text attachment.",
+    "HTTP XML document": "Parse the XML value in the document.",
+    "HTTP HTML document": "Read the text of the HTML document.",
+    "HTTP CSV document": "Open the CSV response.",
+    "HTTP nested JSON document": "Find the value in the nested JSON object.",
+    "HTTP query parameter": "Inspect the URL query string.",
+    "HTTP chunked response": "Decode the HTTP chunked response.",
+    "HTTP gzip document": "Decompress the HTTP response body.",
+    "HTTP ZIP attachment": "Open the ZIP containing a fictional text document.",
+    "HTTP multipart form": "Read the ordinary multipart form field.",
+    "HTTP request header": "Inspect the custom request header.",
+    "TCP JSON lines": "Read the newline-delimited JSON records.",
+    "TCP length-prefixed document": "Read the length-prefixed text document.",
+    "TCP CSV conversation": "Read the CSV document in the stream.",
+    "UDP XML record": "Parse the XML telemetry record.",
+    "UDP key-value record": "Read the value in the telemetry record.",
+    "DNS TXT over TCP": "Inspect the length-prefixed DNS TXT answer.",
+    "DNS TXT multi-field record": "Inspect the text fields in the DNS answer.",
+    "Syslog message": "Read the fictional syslog message.",
+    "CoAP content response": "Inspect the content of the CoAP reply.",
+    "TFTP text transfer": "Read the synthetic TFTP data block.",
+    "MQTT training message": "Read the MQTT publication payload.",
+    "POP3 training email": "Read the retrieved fictional email.",
+    "IMAP training email": "Inspect the fetched message literal.",
+    "IRC training message": "Read the chat message.",
+    "SIP training message": "Read the message body of the fictional SIP request.",
+}
+DIFFICULTIES = {"Easy": 3, "Medium": 18, "Hard": 65, "Expert": 150}
+def checksum(data):
+    if len(data) % 2: data += b"\x00"
+    total = sum(struct.unpack("!%dH" % (len(data)//2), data))
+    while total >> 16: total = (total & 65535) + (total >> 16)
+    return (~total) & 65535
+
+@dataclass(frozen=True)
+class Host:
+    n: int
+    port: int
+    @property
+    def ip(self): return bytes((192, 0, 2, self.n))
+    @property
+    def mac(self): return bytes((2, 0, 0, 0, 0, self.n))
+
+def ipv4(src, dst, protocol, payload):
+    header = struct.pack("!BBHHHBBH4s4s", 0x45,0,20+len(payload),0,0x4000,64,protocol,0,src.ip,dst.ip)
+    header = header[:10]+struct.pack("!H",checksum(header))+header[12:]
+    return dst.mac+src.mac+b"\x08\x00"+header+payload
+
+def tcp(src,dst,seq,ack,flags,data=b""):
+    seg = struct.pack("!HHIIBBHHH",src.port,dst.port,seq,ack,0x50,flags,65535,0,0)+data
+    pseudo = src.ip+dst.ip+struct.pack("!BBH",0,6,len(seg))
+    seg = seg[:16]+struct.pack("!H",checksum(pseudo+seg))+seg[18:]
+    return ipv4(src,dst,6,seg)
+
+def udp(src,dst,data):
+    return ipv4(src,dst,17,struct.pack("!HHHH",src.port,dst.port,8+len(data),0)+data)
+
+def icmp(src,dst,kind,data):
+    p=struct.pack("!BBHHH",kind,0,0,42,1)+data
+    return ipv4(src,dst,1,p[:2]+struct.pack("!H",checksum(p))+p[4:])
+
+def response(body, extra=b"", content_type=b"text/plain"):
+    return b"HTTP/1.1 200 OK\r\nContent-Type: "+content_type+b"\r\nContent-Length: "+str(len(body)).encode()+b"\r\n"+extra+b"Connection: close\r\n\r\n"+body
+def json_value(flag): return json.dumps({"record":"training","value":flag},ensure_ascii=False).encode()
+def csv_value(flag):
+    stream=io.StringIO(newline="")
+    writer=csv.writer(stream);writer.writerow(["record","value"]);writer.writerow(["training",flag])
+    return stream.getvalue().encode()
+def xml_value(flag): return ("<record><value>"+html.escape(flag)+"</value></record>").encode()
+def dns_txt(data, extra=False):
+    question=b"\x08training\x07example\x00"+struct.pack("!HH",16,1)
+    query=struct.pack("!6H",0x1234,0x0100,1,0,0,0)+question
+    txt=bytes([len(data)])+data
+    if extra: txt=b"\x08training"+txt
+    answer=struct.pack("!6H",0x1234,0x8180,1,1,0,0)+question+b"\xc0\x0c"+struct.pack("!HHIH",16,1,60,len(txt))+txt
+    return query,answer
+
+class Builder:
+    def __init__(self, seed):
+        self.rng=random.Random(seed)
+        self.packets=[]
+        self.time=1700000000000000
+    def add(self,frame):
+        self.packets.append((self.time, frame))
+        self.time+=self.rng.randrange(1000,20000)
+    def conversation(self,a,b,messages,chunk=0,evidence=None):
+        if evidence is None: evidence=len(messages)-1
+        x,y=self.rng.randrange(1000,100000),self.rng.randrange(1000,100000)
+        self.add(tcp(a,b,x,0,2));x+=1
+        self.add(tcp(b,a,y,x,18));y+=1
+        self.add(tcp(a,b,x,y,16))
+        first=last=0
+        for i,(reverse,data) in enumerate(messages):
+            size=chunk or max(1,len(data))
+            for j in range(0,len(data),size):
+                d=data[j:j+size]
+                if i==evidence and first==0: first=len(self.packets)+1
+                if reverse:
+                    self.add(tcp(b,a,y,x,24,d));y+=len(d)
+                    self.add(tcp(a,b,x,y,16))
+                else:
+                    self.add(tcp(a,b,x,y,24,d));x+=len(d)
+                    self.add(tcp(b,a,y,x,16))
+                if i==evidence: last=len(self.packets)-1
+        self.add(tcp(a,b,x,y,17));x+=1
+        self.add(tcp(b,a,y,x,17));y+=1
+        self.add(tcp(a,b,x,y,16))
+        return first,last
+    def noise(self,count):
+        for _ in range(count):
+            a=Host(self.rng.randrange(20,80),self.rng.randrange(20000,60000))
+            b=Host(100,9000)
+            self.add(udp(a,b,f"sample={self.rng.randrange(1000000):06d};status=ok;temperature={self.rng.randrange(15,30)}".encode()))
+            self.add(udp(b,a,b"ack"))
+
+def block(kind,body):
+    body+=b"\x00"*((-len(body))%4)
+    length=12+len(body)
+    return struct.pack("<II",kind,length)+body+struct.pack("<I",length)
+def serialize(packets,fmt):
+    if fmt=="pcap":
+        out=bytearray(struct.pack("<IHHIIII",0xa1b2c3d4,2,4,0,0,65535,1))
+        for t,d in packets:
+            out+=struct.pack("<IIII",t//1000000,t%1000000,len(d),len(d))+d
+    elif fmt=="pcapng":
+        out=bytearray(block(0x0a0d0d0a,struct.pack("<IHHq",0x1a2b3c4d,1,0,-1)))
+        out+=block(1,struct.pack("<HHI",1,0,65535))
+        for t,d in packets:
+            out+=block(6,struct.pack("<IIIII",0,t>>32,t&0xffffffff,len(d),len(d))+d)
+    else: raise ValueError("Unsupported format")
+    return bytes(out)
+
+def generate(variant,difficulty,fmt,flag,decoy="",seed=12345,extra_noise=0):
+    if variant not in CATALOG or difficulty not in DIFFICULTIES: raise ValueError("Unknown challenge type or difficulty")
+    if fmt not in ("pcap","pcapng"): raise ValueError("Choose PCAP or PCAPNG")
+    for value in (flag,decoy):
+        if len(value.encode())>200 or any(ord(c)<32 or ord(c)==127 for c in value):
+            raise ValueError("Flags must be at most 200 UTF-8 bytes, without control characters")
+    if not flag.strip() or flag==decoy: raise ValueError("Enter a main flag and use a distinct decoy")
+    if not isinstance(seed,int) or not 0<=seed<2**63: raise ValueError("Seed must be 0 to 2^63-1")
+    if not isinstance(extra_noise,int) or not 0<=extra_noise<=500: raise ValueError("Extra noise must be 0–500")
+    b=Builder(seed)
+    n=DIFFICULTIES[difficulty]+extra_noise
+    before=b.rng.randrange(n+1);b.noise(before)
+    if decoy:
+        b.conversation(Host(90,49000),Host(91,80),[(False,b"GET /draft HTTP/1.1\r\nHost: draft.example\r\n\r\n"),(True,response(decoy.encode(),b"X-Document-Status: draft\r\n"))])
+    a,z=Host(10,42000),Host(11,80)
+    f=flag.encode()
+    get=b"GET /training HTTP/1.1\r\nHost: training.example\r\n\r\n"
+    chunks={"Easy":0,"Medium":0,"Hard":0,"Expert":13}
+    if variant.startswith("HTTP"):
+        chunk=chunks[difficulty]
+        if variant in ("HTTP form submission","HTTP multipart form","HTTP query parameter","HTTP request header"):
+            if variant=="HTTP form submission":
+                body=urlencode({"value":flag}).encode();ct=b"application/x-www-form-urlencoded"
+                request=b"POST /training HTTP/1.1\r\nHost: training.example\r\nContent-Type: "+ct+b"\r\nContent-Length: "+str(len(body)).encode()+b"\r\n\r\n"+body
+            elif variant=="HTTP multipart form":
+                boundary=b"training-"+hashlib.sha256(f).hexdigest()[:24].encode()
+                body=b"--"+boundary+b'\r\nContent-Disposition: form-data; name="value"\r\n\r\n'+f+b"\r\n--"+boundary+b"--\r\n"
+                request=b"POST /training HTTP/1.1\r\nHost: training.example\r\nContent-Type: multipart/form-data; boundary="+boundary+b"\r\nContent-Length: "+str(len(body)).encode()+b"\r\n\r\n"+body
+            elif variant=="HTTP query parameter":
+                request=b"GET /training?"+urlencode({"value":flag}).encode()+b" HTTP/1.1\r\nHost: training.example\r\n\r\n"
+            else:
+                request=b"GET /training HTTP/1.1\r\nHost: training.example\r\nX-Training-Value: "+f+b"\r\n\r\n"
+            first,last=b.conversation(a,z,[(False,request),(True,response(b"received"))],chunk,evidence=0)
+        else:
+            extra=b"";body=f;ct=b"text/plain"
+            if variant=="HTTP response header": extra=b"X-Training-Value: "+f+b"\r\n";body=b"training document"
+            elif variant=="HTTP JSON document": body=json_value(flag);ct=b"application/json"
+            elif variant=="HTTP nested JSON document": body=json.dumps({"document":{"training":{"value":flag}}},ensure_ascii=False).encode();ct=b"application/json"
+            elif variant=="HTTP Base64 document": body=base64.b64encode(f)
+            elif variant=="HTTP hexadecimal document": body=f.hex().encode()
+            elif variant=="HTTP downloadable document": extra=b'Content-Disposition: attachment; filename="training.txt"\r\n'
+            elif variant=="HTTP XML document": body=xml_value(flag);ct=b"application/xml"
+            elif variant=="HTTP HTML document": body=("<html><body><p>"+html.escape(flag)+"</p></body></html>").encode();ct=b"text/html"
+            elif variant=="HTTP CSV document": body=csv_value(flag);ct=b"text/csv"
+            elif variant=="HTTP gzip document": body=gzip.compress(f,mtime=0);extra=b"Content-Encoding: gzip\r\n"
+            elif variant=="HTTP ZIP attachment":
+                stream=io.BytesIO()
+                with zipfile.ZipFile(stream,"w",zipfile.ZIP_DEFLATED) as archive:
+                    entry=zipfile.ZipInfo("training.txt",date_time=(2020,1,1,0,0,0))
+                    archive.writestr(entry,f,compress_type=zipfile.ZIP_DEFLATED)
+                body=stream.getvalue();ct=b"application/zip";extra=b'Content-Disposition: attachment; filename="training.zip"\r\n'
+            if variant=="HTTP chunked response":
+                parts=[f[i:i+12] for i in range(0,len(f),12)]
+                encoded=b"".join(f"{len(part):X}\r\n".encode()+part+b"\r\n" for part in parts)+b"0\r\n\r\n"
+                reply=b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n"+encoded
+            else:reply=response(body,extra,ct)
+            first,last=b.conversation(a,z,[(False,get),(True,reply)],chunk)
+    elif variant.startswith("TCP"):
+        z=Host(11,9010)
+        body=b"document-value: "+f+b"\r\n"
+        if variant=="TCP JSON lines": body=json_value(flag)+b"\n"
+        elif variant=="TCP length-prefixed document":body=struct.pack("!I",len(f))+f
+        elif variant=="TCP CSV conversation":body=csv_value(flag)
+        first,last=b.conversation(a,z,[(False,b"READ training document\r\n"),(True,body)],9 if variant=="TCP segmented response" else chunks[difficulty])
+    elif variant.startswith("UDP"):
+        z=Host(11,9011);data=b"training_value="+f
+        if variant=="UDP JSON records": data=json_value(flag)
+        elif variant=="UDP CSV records":data=csv_value(flag)
+        elif variant=="UDP XML record":data=xml_value(flag)
+        elif variant=="UDP key-value record":data=b"record=training;value="+f
+        first=len(b.packets)+1;b.add(udp(a,z,data));last=first
+    elif variant.startswith("DNS TXT"):
+        z=Host(11,53);q,r=dns_txt(f,variant=="DNS TXT multi-field record")
+        if variant=="DNS TXT over TCP":
+            first,last=b.conversation(a,z,[(False,struct.pack("!H",len(q))+q),(True,struct.pack("!H",len(r))+r)],chunks[difficulty])
+        else:
+            b.add(udp(a,z,q));first=len(b.packets)+1;b.add(udp(z,a,r));last=first
+    elif variant=="Syslog message":
+        z=Host(11,514);first=len(b.packets)+1;b.add(udp(a,z,b"<14>1 2026-01-01T00:00:00Z training.example training - - - "+f));last=first
+    elif variant=="CoAP content response":
+        z=Host(11,5683);q=b"\x41\x01\x00\x01\xaa\xb8training"
+        r=b"\x61\x45\x00\x01\xaa\xc0\xff"+f
+        b.add(udp(a,z,q));first=len(b.packets)+1;b.add(udp(z,a,r));last=first
+    elif variant=="TFTP text transfer":
+        z=Host(11,69);datahost=Host(11,50000)
+        b.add(udp(a,z,b"\x00\x01training.txt\x00octet\x00"));first=len(b.packets)+1
+        b.add(udp(datahost,a,b"\x00\x03\x00\x01"+f));last=first
+        b.add(udp(a,datahost,b"\x00\x04\x00\x01"))
+    elif variant=="MQTT training message":
+        z=Host(11,1883)
+        def mqtt(kind,payload):
+            n=len(payload);encoded=bytearray()
+            while True:
+                digit=n%128;n//=128;encoded.append(digit|(128 if n else 0))
+                if not n:break
+            return bytes([kind])+bytes(encoded)+payload
+        connect=mqtt(0x10,b"\x00\x04MQTT\x04\x02\x00\x3c\x00\x08training")
+        publish=mqtt(0x30,b"\x00\x08training"+f)
+        first,last=b.conversation(a,z,[(False,connect),(True,b"\x20\x02\x00\x00"),(False,publish),(False,b"\xe0\x00")],chunks[difficulty],evidence=2)
+    elif variant=="POP3 training email":
+        z=Host(11,110)
+        msg=b"Subject: Training message\r\n\r\n"+f+b"\r\n"
+        first,last=b.conversation(a,z,[(True,b"+OK training server\r\n"),(False,b"USER training\r\n"),(True,b"+OK\r\n"),(False,b"PASS fictional\r\n"),(True,b"+OK\r\n"),(False,b"RETR 1\r\n"),(True,b"+OK "+str(len(msg)).encode()+b" octets\r\n"+msg+b".\r\n"),(False,b"QUIT\r\n"),(True,b"+OK\r\n")],chunks[difficulty],evidence=6)
+    elif variant=="IMAP training email":
+        z=Host(11,143);msg=b"Subject: Training message\r\n\r\n"+f+b"\r\n"
+        reply=b"* 1 FETCH (BODY[] {"+str(len(msg)).encode()+b"}\r\n"+msg+b")\r\na3 OK FETCH complete\r\n"
+        first,last=b.conversation(a,z,[(True,b"* OK training server\r\n"),(False,b"a1 LOGIN training fictional\r\n"),(True,b"a1 OK\r\n"),(False,b"a2 SELECT INBOX\r\n"),(True,b"* 1 EXISTS\r\na2 OK [READ-WRITE] SELECT complete\r\n"),(False,b"a3 FETCH 1 BODY[]\r\n"),(True,reply)],chunks[difficulty])
+    elif variant=="IRC training message":
+        z=Host(11,6667)
+        first,last=b.conversation(a,z,[(False,b"NICK trainee\r\nUSER trainee 0 * :Training User\r\n"),(True,b":training.example 001 trainee :Welcome\r\n"),(True,b":guide!guide@training.example PRIVMSG trainee :"+f+b"\r\n")],chunks[difficulty])
+    elif variant=="SIP training message":
+        z=Host(11,5060)
+        request=b"MESSAGE sip:trainee@training.example SIP/2.0\r\nVia: SIP/2.0/UDP 192.0.2.10:42000;branch=z9hG4bKtraining\r\nMax-Forwards: 70\r\nFrom: <sip:guide@training.example>;tag=1\r\nTo: <sip:trainee@training.example>\r\nCall-ID: training@example.invalid\r\nCSeq: 1 MESSAGE\r\nContent-Type: text/plain\r\nContent-Length: "+str(len(f)).encode()+b"\r\n\r\n"+f
+        first=len(b.packets)+1;b.add(udp(a,z,request));last=first
+    elif variant=="ICMP echo payload":
+        first=len(b.packets)+1;b.add(icmp(a,z,8,f));b.add(icmp(z,a,0,f));last=first+1
+    elif variant=="SMTP fictional message":
+        z=Host(11,25)
+        messages=[(True,b"220 mail.example ESMTP\r\n"),(False,b"EHLO training.example\r\n"),(True,b"250 OK\r\n"),(False,b"MAIL FROM:<sender@example.invalid>\r\n"),(True,b"250 OK\r\n"),(False,b"RCPT TO:<recipient@example.invalid>\r\n"),(True,b"250 OK\r\n"),(False,b"DATA\r\n"),(True,b"354 End with dot\r\n"),(False,b"Subject: Training message\r\n\r\n"+f+b"\r\n.\r\n")]
+        first,last=b.conversation(a,z,messages,chunks[difficulty])
+    b.noise(n-before)
+    key={"variant":variant,"difficulty":difficulty,"format":fmt,"seed":seed,"main_flag":flag,"decoy_flag":decoy,"hint":CATALOG[variant],"packet_count":len(b.packets),"evidence_packet_start":first,"evidence_packet_end":last,"synthetic":True}
+    return serialize(b.packets,fmt),key

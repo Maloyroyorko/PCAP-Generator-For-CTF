@@ -1,0 +1,13 @@
+{
+  "variant": "MQTT training message",
+  "difficulty": "Medium",
+  "format": "pcapng",
+  "seed": 20261230,
+  "main_flag": "WSI{sample_flag}",
+  "decoy_flag": "WSI{draft_clue}",
+  "hint": "Read the MQTT publication payload.",
+  "packet_count": 60,
+  "evidence_packet_start": 30,
+  "evidence_packet_end": 30,
+  "synthetic": true
+}

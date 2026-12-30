@@ -1,0 +1,13 @@
+{
+  "variant": "TCP segmented response",
+  "difficulty": "Medium",
+  "format": "pcapng",
+  "seed": 20261230,
+  "main_flag": "WSI{sample_flag}",
+  "decoy_flag": "WSI{draft_clue}",
+  "hint": "Reassemble the TCP stream.",
+  "packet_count": 66,
+  "evidence_packet_start": 32,
+  "evidence_packet_end": 38,
+  "synthetic": true
+}
