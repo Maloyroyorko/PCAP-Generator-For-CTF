@@ -13,7 +13,7 @@
 
 **Developed by Maloy Roy Orko | [Web Security Insights](https://www.websecurityinsights.my.id/)**
 
-[![Download Windows installer](https://img.shields.io/badge/Download-Windows%20Installer-black?logo=windows)](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/releases/download/v1.3.3/WSI-PCAP-Generator-Setup-v1.3.3.exe) [![Download portable EXE](https://img.shields.io/badge/Download-Portable%20EXE-black)](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/releases/download/v1.3.3/WSI-PCAP-Generator.exe) [![Installer script](https://img.shields.io/badge/Download-Installer%20Script-black?logo=powershell)](https://raw.githubusercontent.com/Maloyroyorko/PCAP-Generator-For-CTF/main/Install-WSI-PCAP-Generator.ps1)
+[![Download Windows installer](https://img.shields.io/badge/Download-Windows%20Installer-black?logo=windows)](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/releases/download/v1.4.0/WSI-PCAP-Generator-Setup-v1.4.0.exe) [![Download portable EXE](https://img.shields.io/badge/Download-Portable%20EXE-black)](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/releases/download/v1.4.0/WSI-PCAP-Generator.exe) [![Installer script](https://img.shields.io/badge/Download-Installer%20Script-black?logo=powershell)](https://raw.githubusercontent.com/Maloyroyorko/PCAP-Generator-For-CTF/main/Install-WSI-PCAP-Generator.ps1)
 
 [Windows build status](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/actions) · [Source code](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/archive/refs/heads/main.zip) · [Report an issue](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/issues)
 
@@ -39,11 +39,11 @@ If Windows blocks the downloaded script, review the file before running it. The 
 
 ### Windows EXE (release assets)
 
-Download the Windows installer or the portable application in the [Releases](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/releases) section. The v1.3.3 Windows release passed automated packaging, GUI control-visibility and live preview regression tests, organizer capture checksum verification, persisted output-folder restart checks, installation and uninstallation checks.
+Download the Windows installer or the portable application in the [Releases](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/releases) section. The v1.4.0 Windows release passed automated packaging, GUI control-visibility and live preview regression tests, organizer capture checksum verification, persisted output-folder restart checks, layered puzzle round-trip and encrypted GUI generation tests, installation and uninstallation checks.
 
 | File | Purpose |
 |---|---|
-| `WSI-PCAP-Generator-Setup-v1.3.3.exe` | Installation wizard with custom installation location, Start menu entry, optional desktop shortcut, and uninstaller |
+| `WSI-PCAP-Generator-Setup-v1.4.0.exe` | Installation wizard with custom installation location, Start menu entry, optional desktop shortcut, and uninstaller |
 | `WSI-PCAP-Generator.exe` | Portable application; no installation required |
 | `SHA256SUMS.txt` | SHA-256 checksums for both executables |
 
