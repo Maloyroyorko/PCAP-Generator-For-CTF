@@ -1,0 +1,13 @@
+{
+  "variant": "WebSocket training message",
+  "difficulty": "Medium",
+  "format": "pcapng",
+  "seed": 20261231,
+  "main_flag": "WSI{sample_flag}",
+  "decoy_flag": "WSI{draft_clue}",
+  "hint": "Inspect the server text frame after the HTTP upgrade.",
+  "packet_count": 58,
+  "evidence_packet_start": 34,
+  "evidence_packet_end": 34,
+  "synthetic": true
+}

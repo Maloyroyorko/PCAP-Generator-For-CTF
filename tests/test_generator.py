@@ -3,6 +3,7 @@ import csv
 import io
 import gzip
 import zipfile
+import zlib
 import html
 import xml.etree.ElementTree as ET
 import json
@@ -78,7 +79,35 @@ class Tests(unittest.TestCase):
                         self.assertIn(b"FAKE{draft}",b"".join(contents))
                         self.assertGreaterEqual(key["evidence_packet_start"],1)
                         self.assertLessEqual(key["evidence_packet_end"],len(frames))
-                        if variant=="HTTP query parameter":
+                        if variant=="HTTP JSON array":self.assertEqual(json.loads(p.split(b"\r\n\r\n",1)[1])[0]["value"],flag)
+                        elif variant=="HTTP JSON lines document":self.assertEqual(json.loads(p.split(b"\r\n\r\n",1)[1])["value"],flag)
+                        elif variant=="HTTP JSON request":self.assertEqual(json.loads(p.split(b"\r\n\r\n",1)[1])["value"],flag)
+                        elif variant in ("HTTP TSV document","TCP TSV conversation","UDP TSV records"):
+                            body=p.split(b"\r\n\r\n",1)[1] if variant.startswith("HTTP") else p
+                            self.assertEqual(list(csv.reader(io.StringIO(body.decode()),delimiter="\t"))[1][1],flag)
+                        elif variant in ("HTTP UTF-16 document","TCP UTF-16 document"):
+                            body=p.split(b"\r\n\r\n",1)[1] if variant.startswith("HTTP") else p
+                            self.assertEqual(body.decode("utf-16"),flag)
+                        elif variant=="HTTP YAML document":self.assertEqual(json.loads(p.split(b"\r\n\r\n",1)[1].split(b": ",1)[1]),flag)
+                        elif variant=="HTTP RSS feed":self.assertEqual(ET.fromstring(p.split(b"\r\n\r\n",1)[1]).findtext("channel/item/description"),flag)
+                        elif variant=="HTTP HTML comment":self.assertEqual(base64.b64decode(p.split(b"<!-- ",1)[1].split(b" -->",1)[0]),f)
+                        elif variant=="HTTP PNG metadata":
+                            png=p.split(b"\r\n\r\n",1)[1];self.assertEqual(png[:8],b"\x89PNG\r\n\x1a\n")
+                            off=8;found=False
+                            while off<len(png):
+                                n=int.from_bytes(png[off:off+4],"big");kind=png[off+4:off+8];data=png[off+8:off+8+n]
+                                self.assertEqual(zlib.crc32(kind+data)&0xffffffff,int.from_bytes(png[off+8+n:off+12+n],"big"))
+                                if kind==b"iTXt":self.assertEqual(data,b"Training\x00\x00\x00\x00\x00"+f);found=True
+                                off+=12+n
+                            self.assertTrue(found)
+                        elif variant=="HTTP XML attribute":self.assertEqual(ET.fromstring(p.split(b"\r\n\r\n",1)[1]).attrib["value"],flag)
+                        elif variant=="HTTP GZIP attachment":self.assertEqual(gzip.decompress(p.split(b"\r\n\r\n",1)[1]),f)
+                        elif variant=="TCP XML conversation":self.assertEqual(ET.fromstring(p).findtext("value"),flag)
+                        elif variant=="UDP JSON array":self.assertEqual(json.loads(p)[0]["value"],flag)
+                        elif variant=="UDP CBOR text":self.assertEqual(p[0],0x60+len(f));self.assertEqual(p[1:],f)
+                        elif variant=="UDP length-prefixed record":self.assertEqual(int.from_bytes(p[:2],"big"),len(f));self.assertEqual(p[2:],f)
+                        elif variant=="WebSocket training message":self.assertEqual(p[:2],bytes([0x81,len(f)]));self.assertEqual(p[2:],f)
+                        elif variant=="HTTP query parameter":
                             url=p.split(b" ",2)[1].decode();self.assertEqual(parse_qs(urlsplit(url).query)["value"],[flag])
                         elif variant=="HTTP gzip document":self.assertEqual(gzip.decompress(p.split(b"\r\n\r\n",1)[1]),f)
                         elif variant=="HTTP ZIP attachment":
@@ -128,6 +157,17 @@ class Tests(unittest.TestCase):
                 evidence=b"".join(payload(frame) for frame in frames[key["evidence_packet_start"]-1:key["evidence_packet_end"]])
                 self.assertTrue(evidence[1]&128)
                 self.assertTrue(evidence.endswith(flag.encode()))
+    def test_long_binary_documents(self):
+        flag="WSI{"+"é"*80+"}"
+        f=flag.encode()
+        for variant in ("WebSocket training message","UDP CBOR text","HTTP UTF-16 document","HTTP PNG metadata"):
+            data,key=generate(variant,"Expert","pcapng",flag,seed=7)
+            frames=unpack_capture(data,"pcapng")
+            p=b"".join(payload(frame) for frame in frames[key["evidence_packet_start"]-1:key["evidence_packet_end"]])
+            if variant=="WebSocket training message":self.assertEqual(p[:4],b"\x81\x7e"+len(f).to_bytes(2,"big"));self.assertEqual(p[4:],f)
+            elif variant=="UDP CBOR text":self.assertEqual(p[:2],bytes([0x78,len(f)]));self.assertEqual(p[2:],f)
+            elif variant=="HTTP UTF-16 document":self.assertEqual(p.split(b"\r\n\r\n",1)[1].decode("utf-16"),flag)
+            else:self.assertIn(f,p)
     def test_determinism(self):
         args=("HTTP response body","Hard","pcapng","FLAG{test}","",42)
         self.assertEqual(generate(*args),generate(*args))

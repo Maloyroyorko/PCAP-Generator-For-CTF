@@ -6,6 +6,7 @@ import gzip
 import html
 import zipfile
 import hashlib
+import zlib
 import json
 import random
 import struct
@@ -53,6 +54,29 @@ CATALOG = {
     "IMAP training email": "Inspect the fetched message literal.",
     "IRC training message": "Read the chat message.",
     "SIP training message": "Read the message body of the fictional SIP request.",
+    "HTTP JSON array": "Read the array of training records.",
+    "HTTP JSON lines document": "Read the newline-delimited JSON response.",
+    "HTTP TSV document": "Open the tab-separated values response.",
+    "HTTP UTF-16 document": "Read the Unicode text attachment.",
+    "HTTP YAML document": "Read the quoted value in the training document.",
+    "HTTP RSS feed": "Read the fictional feed item description.",
+    "HTTP HTML comment": "Inspect the document source and decode its Base64 training comment.",
+    "HTTP PNG metadata": "Inspect the textual metadata of the PNG attachment.",
+    "HTTP XML attribute": "Read the value attribute in the XML document.",
+    "HTTP JSON request": "Inspect the JSON request body.",
+    "HTTP GZIP attachment": "Extract the fictional compressed text file.",
+    "TCP XML conversation": "Parse the XML response in the stream.",
+    "TCP TSV conversation": "Read the tab-separated record.",
+    "TCP UTF-16 document": "Read the Unicode document in the stream.",
+    "UDP TSV records": "Read the tab-separated telemetry.",
+    "UDP JSON array": "Inspect the list of training records.",
+    "UDP CBOR text": "Decode the CBOR text item.",
+    "UDP length-prefixed record": "Read the binary length and text value.",
+    "WebSocket training message": "Inspect the server text frame after the HTTP upgrade.",
+    "WHOIS training response": "Read the fictional directory record.",
+    "Gopher training document": "Read the fictional text document.",
+    "Finger training response": "Read the fictional directory entry.",
+    "NNTP training article": "Read the fictional news article.",
 }
 DIFFICULTIES = {"Easy": 3, "Medium": 18, "Hard": 65, "Expert": 150}
 def checksum(data):
@@ -95,6 +119,14 @@ def csv_value(flag):
     stream=io.StringIO(newline="")
     writer=csv.writer(stream);writer.writerow(["record","value"]);writer.writerow(["training",flag])
     return stream.getvalue().encode()
+def tsv_value(flag):
+    stream=io.StringIO(newline="")
+    writer=csv.writer(stream,delimiter="\t");writer.writerow(["record","value"]);writer.writerow(["training",flag])
+    return stream.getvalue().encode()
+def png_metadata(value):
+    def chunk(kind,body):
+        return struct.pack("!I",len(body))+kind+body+struct.pack("!I",zlib.crc32(kind+body)&0xffffffff)
+    return b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack("!IIBBBBB",1,1,8,2,0,0,0))+chunk(b"iTXt",b"Training\x00\x00\x00\x00\x00"+value)+chunk(b"IDAT",zlib.compress(b"\x00\xff\xff\xff"))+chunk(b"IEND",b"")
 def xml_value(flag): return ("<record><value>"+html.escape(flag)+"</value></record>").encode()
 def dns_txt(data, extra=False):
     question=b"\x08training\x07example\x00"+struct.pack("!HH",16,1)
@@ -179,10 +211,13 @@ def generate(variant,difficulty,fmt,flag,decoy="",seed=12345,extra_noise=0):
     chunks={"Easy":0,"Medium":0,"Hard":0,"Expert":13}
     if variant.startswith("HTTP"):
         chunk=chunks[difficulty]
-        if variant in ("HTTP form submission","HTTP multipart form","HTTP query parameter","HTTP request header"):
+        if variant in ("HTTP form submission","HTTP multipart form","HTTP query parameter","HTTP request header","HTTP JSON request"):
             if variant=="HTTP form submission":
                 body=urlencode({"value":flag}).encode();ct=b"application/x-www-form-urlencoded"
                 request=b"POST /training HTTP/1.1\r\nHost: training.example\r\nContent-Type: "+ct+b"\r\nContent-Length: "+str(len(body)).encode()+b"\r\n\r\n"+body
+            elif variant=="HTTP JSON request":
+                body=json_value(flag)
+                request=b"POST /training HTTP/1.1\r\nHost: training.example\r\nContent-Type: application/json\r\nContent-Length: "+str(len(body)).encode()+b"\r\n\r\n"+body
             elif variant=="HTTP multipart form":
                 boundary=b"training-"+hashlib.sha256(f).hexdigest()[:24].encode()
                 body=b"--"+boundary+b'\r\nContent-Disposition: form-data; name="value"\r\n\r\n'+f+b"\r\n--"+boundary+b"--\r\n"
@@ -196,6 +231,17 @@ def generate(variant,difficulty,fmt,flag,decoy="",seed=12345,extra_noise=0):
             extra=b"";body=f;ct=b"text/plain"
             if variant=="HTTP response header": extra=b"X-Training-Value: "+f+b"\r\n";body=b"training document"
             elif variant=="HTTP JSON document": body=json_value(flag);ct=b"application/json"
+            elif variant=="HTTP JSON array":body=json.dumps([{"record":"training","value":flag}],ensure_ascii=False).encode();ct=b"application/json"
+            elif variant=="HTTP JSON lines document":body=json_value(flag)+b"\n";ct=b"application/x-ndjson"
+            elif variant=="HTTP TSV document":body=tsv_value(flag);ct=b"text/tab-separated-values"
+            elif variant=="HTTP UTF-16 document":body=b"\xff\xfe"+flag.encode("utf-16-le");ct=b"text/plain; charset=utf-16"
+            elif variant=="HTTP YAML document":body=b"value: "+json.dumps(flag,ensure_ascii=False).encode()+b"\n";ct=b"application/yaml"
+            elif variant=="HTTP RSS feed":body=('<rss version="2.0"><channel><title>Training</title><link>https://training.example/</link><description>Practice feed</description><item><title>Training record</title><description>'+html.escape(flag)+'</description></item></channel></rss>').encode();ct=b"application/rss+xml"
+            elif variant=="HTTP HTML comment":
+                body=b"<html><body><!-- "+base64.b64encode(f)+b" --></body></html>";ct=b"text/html"
+            elif variant=="HTTP PNG metadata":body=png_metadata(f);ct=b"image/png"
+            elif variant=="HTTP XML attribute":body=('<record value="'+html.escape(flag,quote=True)+'"/>').encode();ct=b"application/xml"
+            elif variant=="HTTP GZIP attachment":body=gzip.compress(f,mtime=0);ct=b"application/gzip";extra=b'Content-Disposition: attachment; filename="training.txt.gz"\r\n'
             elif variant=="HTTP nested JSON document": body=json.dumps({"document":{"training":{"value":flag}}},ensure_ascii=False).encode();ct=b"application/json"
             elif variant=="HTTP Base64 document": body=base64.b64encode(f)
             elif variant=="HTTP hexadecimal document": body=f.hex().encode()
@@ -222,6 +268,9 @@ def generate(variant,difficulty,fmt,flag,decoy="",seed=12345,extra_noise=0):
         if variant=="TCP JSON lines": body=json_value(flag)+b"\n"
         elif variant=="TCP length-prefixed document":body=struct.pack("!I",len(f))+f
         elif variant=="TCP CSV conversation":body=csv_value(flag)
+        elif variant=="TCP XML conversation":body=xml_value(flag)
+        elif variant=="TCP TSV conversation":body=tsv_value(flag)
+        elif variant=="TCP UTF-16 document":body=b"\xff\xfe"+flag.encode("utf-16-le")
         first,last=b.conversation(a,z,[(False,b"READ training document\r\n"),(True,body)],9 if variant=="TCP segmented response" else chunks[difficulty])
     elif variant.startswith("UDP"):
         z=Host(11,9011);data=b"training_value="+f
@@ -229,6 +278,10 @@ def generate(variant,difficulty,fmt,flag,decoy="",seed=12345,extra_noise=0):
         elif variant=="UDP CSV records":data=csv_value(flag)
         elif variant=="UDP XML record":data=xml_value(flag)
         elif variant=="UDP key-value record":data=b"record=training;value="+f
+        elif variant=="UDP TSV records":data=tsv_value(flag)
+        elif variant=="UDP JSON array":data=json.dumps([{"record":"training","value":flag}],ensure_ascii=False).encode()
+        elif variant=="UDP CBOR text":data=(bytes([0x60+len(f)]) if len(f)<24 else bytes([0x78,len(f)]))+f
+        elif variant=="UDP length-prefixed record":data=struct.pack("!H",len(f))+f
         first=len(b.packets)+1;b.add(udp(a,z,data));last=first
     elif variant.startswith("DNS TXT"):
         z=Host(11,53);q,r=dns_txt(f,variant=="DNS TXT multi-field record")
@@ -269,6 +322,23 @@ def generate(variant,difficulty,fmt,flag,decoy="",seed=12345,extra_noise=0):
     elif variant=="IRC training message":
         z=Host(11,6667)
         first,last=b.conversation(a,z,[(False,b"NICK trainee\r\nUSER trainee 0 * :Training User\r\n"),(True,b":training.example 001 trainee :Welcome\r\n"),(True,b":guide!guide@training.example PRIVMSG trainee :"+f+b"\r\n")],chunks[difficulty])
+    elif variant=="WebSocket training message":
+        request=b"GET /training HTTP/1.1\r\nHost: training.example\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+        reply=b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n"
+        frame=(bytes([0x81,len(f)]) if len(f)<126 else b"\x81\x7e"+struct.pack("!H",len(f)))+f
+        first,last=b.conversation(a,z,[(False,request),(True,reply),(True,frame)],chunks[difficulty])
+    elif variant=="WHOIS training response":
+        z=Host(11,43)
+        first,last=b.conversation(a,z,[(False,b"training.example\r\n"),(True,b"Domain Name: TRAINING.EXAMPLE\r\nRemarks: "+f+b"\r\n")],chunks[difficulty])
+    elif variant=="Gopher training document":
+        z=Host(11,70)
+        first,last=b.conversation(a,z,[(False,b"/training.txt\r\n"),(True,b"Training document\r\n"+(b"." if f.startswith(b".") else b"")+f+b"\r\n.\r\n")],chunks[difficulty])
+    elif variant=="Finger training response":
+        z=Host(11,79)
+        first,last=b.conversation(a,z,[(False,b"training\r\n"),(True,b"Login: training\r\nPlan: "+f+b"\r\n")],chunks[difficulty])
+    elif variant=="NNTP training article":
+        z=Host(11,119)
+        first,last=b.conversation(a,z,[(True,b"200 training.example ready\r\n"),(False,b"ARTICLE <training@example.invalid>\r\n"),(True,b"220 1 <training@example.invalid> article follows\r\nSubject: Training document\r\nMessage-ID: <training@example.invalid>\r\n\r\n"+(b"." if f.startswith(b".") else b"")+f+b"\r\n.\r\n")],chunks[difficulty])
     elif variant=="SIP training message":
         z=Host(11,5060)
         request=b"MESSAGE sip:trainee@training.example SIP/2.0\r\nVia: SIP/2.0/UDP 192.0.2.10:42000;branch=z9hG4bKtraining\r\nMax-Forwards: 70\r\nFrom: <sip:guide@training.example>;tag=1\r\nTo: <sip:trainee@training.example>\r\nCall-ID: training@example.invalid\r\nCSeq: 1 MESSAGE\r\nContent-Type: text/plain\r\nContent-Length: "+str(len(f)).encode()+b"\r\n\r\n"+f

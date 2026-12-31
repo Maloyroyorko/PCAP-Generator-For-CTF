@@ -1,0 +1,13 @@
+{
+  "variant": "UDP CBOR text",
+  "difficulty": "Medium",
+  "format": "pcapng",
+  "seed": 20261231,
+  "main_flag": "WSI{sample_flag}",
+  "decoy_flag": "WSI{draft_clue}",
+  "hint": "Decode the CBOR text item.",
+  "packet_count": 47,
+  "evidence_packet_start": 27,
+  "evidence_packet_end": 27,
+  "synthetic": true
+}

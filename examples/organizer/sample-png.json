@@ -1,0 +1,13 @@
+{
+  "variant": "HTTP PNG metadata",
+  "difficulty": "Medium",
+  "format": "pcap",
+  "seed": 20261231,
+  "main_flag": "WSI{sample_flag}",
+  "decoy_flag": "WSI{draft_clue}",
+  "hint": "Inspect the textual metadata of the PNG attachment.",
+  "packet_count": 56,
+  "evidence_packet_start": 32,
+  "evidence_packet_end": 32,
+  "synthetic": true
+}

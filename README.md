@@ -6,16 +6,16 @@
 
 **A standalone Windows tool for creating offline PCAP and PCAPNG challenges.**
 
-![Version](https://img.shields.io/badge/version-1.1.0-black)
+![Version](https://img.shields.io/badge/version-1.2.0-black)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-black)
-![Challenge%20types](https://img.shields.io/badge/challenges-40-black)
+![Challenge%20types](https://img.shields.io/badge/challenges-63-black)
 ![Formats](https://img.shields.io/badge/formats-PCAP%20%7C%20PCAPNG-black)
 
 **Developed by Maloy Roy Orko | [Web Security Insights](https://www.websecurityinsights.my.id/)**
 
 [![Windows EXE releases](https://img.shields.io/badge/Windows-EXE%20Releases-black?logo=windows)](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/releases) [![Installer script](https://img.shields.io/badge/Download-Installer%20Script-black?logo=powershell)](https://raw.githubusercontent.com/Maloyroyorko/PCAP-Generator-For-CTF/main/Install-WSI-PCAP-Generator.ps1)
 
-[Windows build status](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/actions/runs/52808090396) · [Source code](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/archive/refs/heads/main.zip) · [Report an issue](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/issues)
+[Windows build status](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/actions) · [Source code](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/archive/refs/heads/main.zip) · [Report an issue](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/issues)
 
 </div>
 
@@ -43,7 +43,7 @@ Choose the Windows installer or the portable application in the [Releases](https
 
 | File | Purpose |
 |---|---|
-| `WSI-PCAP-Generator-Setup-v1.1.0.exe` | Installation wizard with custom installation location, Start menu entry, optional desktop shortcut, and uninstaller |
+| `WSI-PCAP-Generator-Setup-v1.2.0.exe` | Installation wizard with custom installation location, Start menu entry, optional desktop shortcut, and uninstaller |
 | `WSI-PCAP-Generator.exe` | Portable application; no installation required |
 | `SHA256SUMS.txt` | SHA-256 checksums for both executables |
 
@@ -56,13 +56,13 @@ The Windows x64 build is unsigned. Verify the downloaded checksums before runnin
 
 ## Features
 
-- 40 searchable challenge variants covering 14 application/protocol categories.
+- 63 searchable challenge variants covering 19 application/protocol categories.
 - Easy, Medium, Hard and Expert complexity presets.
 - PCAP and PCAPNG capture formats with deterministic seeded generation.
 - Main flag and an optional distinct decoy flag.
 - Adjustable background traffic and batch generation.
 - Separate organizer-only JSON answer sheets containing evidence frame ranges.
-- Lightweight black-and-white desktop interface.
+- High-contrast black-and-white desktop interface with Windows DPI awareness, larger typography, protocol filters, scrollable settings and an output-folder shortcut.
 - Offline runtime, no capture interface or packet transmission required.
 
 ## Build from source
@@ -78,10 +78,10 @@ python app.py
 ```
 
 ## Create a challenge
-1. Search the catalogue and select a protocol or variant.
+1. Filter by protocol or search the catalogue, then select a variant.
 2. Choose Easy, Medium, Hard or Expert, and PCAP or PCAPNG.
 3. Enter the main flag (for example, `WSI{training_example}`).
-4. Optionally specify an AI-decoy flag, a static fictional draft clue distinct from the main flag. It does not use AI or contain agent-directed instructions.
+4. Optionally specify a static decoy flag distinct from the main flag.
 5. Set the seed (or randomize it), extra background flows and batch count.
 6. Select an existing output directory. The app creates a unique subfolder and never intentionally overwrites earlier challenge sets.
 7. Generate. Share only files from the `public` folder. If enabled, the `organizer` folder contains JSON answer sheets, including the main flag, decoy, seed, hint and one-based evidence frame ranges. Keep it private.
@@ -131,6 +131,29 @@ Batch generation uses the same variant, level and flags with sequential seeds. S
 | IMAP training email | Inspect the fetched message literal. |
 | IRC training message | Read the chat message. |
 | SIP training message | Read the message body of the fictional SIP request. |
+| HTTP JSON array | Read the array of training records. |
+| HTTP JSON lines document | Read the newline-delimited JSON response. |
+| HTTP TSV document | Open the tab-separated values response. |
+| HTTP UTF-16 document | Read the Unicode text attachment. |
+| HTTP YAML document | Read the quoted value in the training document. |
+| HTTP RSS feed | Read the fictional feed item description. |
+| HTTP HTML comment | Inspect the document source and decode its Base64 training comment. |
+| HTTP PNG metadata | Inspect the textual metadata of the PNG attachment. |
+| HTTP XML attribute | Read the value attribute in the XML document. |
+| HTTP JSON request | Inspect the JSON request body. |
+| HTTP GZIP attachment | Extract the fictional compressed text file. |
+| TCP XML conversation | Parse the XML response in the stream. |
+| TCP TSV conversation | Read the tab-separated record. |
+| TCP UTF-16 document | Read the Unicode document in the stream. |
+| UDP TSV records | Read the tab-separated telemetry. |
+| UDP JSON array | Inspect the list of training records. |
+| UDP CBOR text | Decode the CBOR text item. |
+| UDP length-prefixed record | Read the binary length and text value. |
+| WebSocket training message | Inspect the server text frame after the HTTP upgrade. |
+| WHOIS training response | Read the fictional directory record. |
+| Gopher training document | Read the fictional text document. |
+| Finger training response | Read the fictional directory entry. |
+| NNTP training article | Read the fictional news article. |
 
 ## Difficulty model
 | Level | Background request/response flows | Stream behavior |
@@ -164,7 +187,7 @@ All IP addresses are in the documentation network 192.0.2.0/24. Domains use fict
 python -m unittest discover -s tests -v
 ```
 
-Tests cover all 320 variant/difficulty/format combinations, packet/block lengths, Ethernet/IP framing, IPv4/TCP/ICMP checksums, flag retrieval, decoys, deterministic output, input limits and equivalent packet contents across PCAP and PCAPNG. The Windows workflow also checks portable and installed executable startup in self-test mode, a custom-location silent installation and uninstallation. Independent Wireshark interoperability and interactive GUI checks are separate from the regression suite.
+Tests cover all 504 variant/difficulty/format combinations, packet/block lengths, Ethernet/IP framing, IPv4/TCP/ICMP checksums, flag retrieval, decoys, deterministic output, input limits and equivalent packet contents across PCAP and PCAPNG. The Windows workflow checks portable and installed executable startup, GUI initialization and protocol filtering, a custom-location silent installation and uninstallation. Independent Wireshark interoperability and interactive GUI checks are separate from the regression suite.
 
 ## Author
 **Maloy Roy Orko** — [Web Security Insights](https://www.websecurityinsights.my.id/) · [GitHub](https://github.com/Maloyroyorko)
