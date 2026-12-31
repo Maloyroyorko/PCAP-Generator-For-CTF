@@ -1,5 +1,6 @@
 """PCAP CTF Generator | Maloy Roy Orko | Web Security Insights."""
 import json
+import hashlib
 import os
 from pathlib import Path
 import secrets
@@ -12,7 +13,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from generator import CATALOG, DIFFICULTIES, NOISE_PROFILES, SEGMENTS, MAX_EXTRA_NOISE, generate, preview_batch
 
-VERSION="1.3.1"
+VERSION="1.3.2"
 
 def asset(name):
     return Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) / name
@@ -66,10 +67,18 @@ def write_batch(parent,args,count,include_keys):
     results=[generate(*args[:5],args[5]+i,*args[6:]) for i in range(count)]
     target=unique_folder(parent);public=target/"public";public.mkdir()
     if include_keys:organizer=target/"organizer";organizer.mkdir()
+    checksums=[]
     for i,(capture,key) in enumerate(results,1):
         name=f"challenge-{i:02d}"
-        (public/f"{name}.{args[2]}").write_bytes(capture)
-        if include_keys:(organizer/f"{name}.json").write_text(json.dumps(key,indent=2,ensure_ascii=False),encoding="utf-8")
+        filename=f"{name}.{args[2]}"
+        (public/filename).write_bytes(capture)
+        if include_keys:
+            digest=hashlib.sha256(capture).hexdigest()
+            key.update(capture_filename=filename,capture_sha256=digest,capture_bytes=len(capture))
+            (organizer/f"{name}.json").write_text(json.dumps(key,indent=2,ensure_ascii=False),encoding="utf-8")
+            checksums.append(f"{digest}  ../public/{filename}")
+    if include_keys:
+        (organizer/"SHA256SUMS.txt").write_text("\n".join(checksums)+"\n",encoding="utf-8")
     return target,sum(len(x[0]) for x in results)
 
 class Application:
@@ -201,7 +210,7 @@ class Application:
         destframe=ttk.Frame(advanced,style="Panel.TFrame");destframe.grid(row=5,column=1,sticky="ew",pady=px(3))
         self.dest_entry=ttk.Entry(destframe,textvariable=self.destination);self.dest_entry.pack(side="left",fill="x",expand=True)
         ttk.Button(destframe,text="Browse",command=self.browse).pack(side="right",padx=(px(4),0))
-        self.key_check=ttk.Checkbutton(advanced,text="Create organizer answer sheets",variable=self.key);self.key_check.grid(row=6,column=0,columnspan=2,sticky="w",pady=px(3))
+        self.key_check=ttk.Checkbutton(advanced,text="Create organizer answer sheets + SHA-256",variable=self.key);self.key_check.grid(row=6,column=0,columnspan=2,sticky="w",pady=px(3))
         ttk.Label(advanced,text="Blank base override uses difficulty preset.",style="Muted.TLabel").grid(row=7,column=0,columnspan=2,sticky="w")
         for var in (self.variant,self.difficulty,self.fmt,self.flag,self.decoy,self.seed,self.noise,self.count,self.noise_profile,self.noise_override,self.segment_mode):
             var.trace_add("write",self.schedule_preview)

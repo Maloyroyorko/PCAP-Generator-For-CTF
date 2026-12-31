@@ -1,7 +1,7 @@
 param([switch]$Install)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
-$version = '1.3.1'
+$version = '1.3.2'
 $setup = Join-Path $PSScriptRoot "release\WSI-PCAP-Generator-Setup-v$version.exe"
 $portable = Join-Path $PSScriptRoot 'dist\WSI-PCAP-Generator.exe'
 

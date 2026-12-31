@@ -28,7 +28,7 @@ jobs:
           $gui = Start-Process -FilePath (Resolve-Path 'dist/WSI-PCAP-Generator.exe') -ArgumentList '--gui-self-test' -Wait -PassThru
           if ($gui.ExitCode -ne 0) { throw "GUI layout and generation test failed" }
           $target = Join-Path $env:RUNNER_TEMP 'WSI Test Install'
-          $setup = Start-Process -FilePath (Resolve-Path 'release/WSI-PCAP-Generator-Setup-v1.3.1.exe') -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$target`"" -Wait -PassThru
+          $setup = Start-Process -FilePath (Resolve-Path 'release/WSI-PCAP-Generator-Setup-v1.3.2.exe') -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$target`"" -Wait -PassThru
           if ($setup.ExitCode -ne 0) { throw "Installer failed" }
           $installed = Join-Path $target 'WSI-PCAP-Generator.exe'
           if (-not (Test-Path -LiteralPath $installed)) { throw "Installed EXE missing" }
@@ -61,8 +61,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          if gh release view v1.3.1 >/dev/null 2>&1; then
-            echo "Release v1.3.1 already exists; leaving existing release unchanged."
+          if gh release view v1.3.2 >/dev/null 2>&1; then
+            echo "Release v1.3.2 already exists; leaving existing release unchanged."
           else
-            gh release create v1.3.1 --target "${{ github.sha }}" --title "WSI PCAP CTF Generator v1.3.1" --notes-file docs/release-notes/v1.3.1.md artifacts/release/WSI-PCAP-Generator-Setup-v1.3.1.exe artifacts/dist/WSI-PCAP-Generator.exe artifacts/release/SHA256SUMS.txt
+            gh release create v1.3.2 --target "${{ github.sha }}" --title "WSI PCAP CTF Generator v1.3.2" --notes-file docs/release-notes/v1.3.2.md artifacts/release/WSI-PCAP-Generator-Setup-v1.3.2.exe artifacts/dist/WSI-PCAP-Generator.exe artifacts/release/SHA256SUMS.txt
           fi

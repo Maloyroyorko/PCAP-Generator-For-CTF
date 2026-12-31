@@ -10,6 +10,7 @@ import zlib
 import html
 import xml.etree.ElementTree as ET
 import json
+import hashlib
 import struct
 import unittest
 import tempfile
@@ -215,6 +216,29 @@ class Tests(unittest.TestCase):
             self.assertEqual(len(list((output/"organizer").glob("*.json"))),3)
         cancel=threading.Event();cancel.set()
         self.assertIsNone(preview_batch(*args,3,cancel))
+    def test_organizer_capture_checksums(self):
+        from app import write_batch
+        for fmt in ("pcap","pcapng"):
+            args=("HTTP response body","Easy",fmt,"WSI{correct}","WSI{decoy}",42,0,"Mixed office","Preset",None)
+            with tempfile.TemporaryDirectory() as d:
+                output,_=write_batch(Path(d),args,2,True)
+                manifest=(output/"organizer"/"SHA256SUMS.txt").read_text().splitlines()
+                self.assertEqual(len(manifest),2)
+                for i in range(1,3):
+                    name=f"challenge-{i:02d}"
+                    filename=f"{name}.{fmt}"
+                    capture=(output/"public"/filename).read_bytes()
+                    digest=hashlib.sha256(capture).hexdigest()
+                    key=json.loads((output/"organizer"/f"{name}.json").read_text())
+                    self.assertEqual(key["main_flag"],"WSI{correct}")
+                    self.assertEqual(key["decoy_flag"],"WSI{decoy}")
+                    self.assertEqual(key["capture_sha256"],digest)
+                    self.assertEqual(key["capture_filename"],filename)
+                    self.assertEqual(key["capture_bytes"],len(capture))
+                    self.assertEqual(manifest[i-1],f"{digest}  ../public/{filename}")
+                self.assertEqual(len(list((output/"public").iterdir())),2)
+                no_keys,_=write_batch(Path(d),args,1,False)
+                self.assertFalse((no_keys/"organizer").exists())
     def test_profile_protocols(self):
         blob,key=generate("UDP telemetry","Extreme","pcap","WSI{profile}",noise_profile="Mixed office",noise_override=30,seed=17)
         frames=unpack_capture(blob,"pcap")
