@@ -13,7 +13,7 @@
 
 **Developed by Maloy Roy Orko | [Web Security Insights](https://www.websecurityinsights.my.id/)**
 
-[![Windows EXE releases](https://img.shields.io/badge/Windows-EXE%20Releases-black?logo=windows)](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/releases) [![Installer script](https://img.shields.io/badge/Download-Installer%20Script-black?logo=powershell)](https://raw.githubusercontent.com/Maloyroyorko/PCAP-Generator-For-CTF/main/Install-WSI-PCAP-Generator.ps1)
+[![Download Windows installer](https://img.shields.io/badge/Download-Windows%20Installer-black?logo=windows)](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/releases/download/v1.3.0/WSI-PCAP-Generator-Setup-v1.3.0.exe) [![Download portable EXE](https://img.shields.io/badge/Download-Portable%20EXE-black)](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/releases/download/v1.3.0/WSI-PCAP-Generator.exe) [![Installer script](https://img.shields.io/badge/Download-Installer%20Script-black?logo=powershell)](https://raw.githubusercontent.com/Maloyroyorko/PCAP-Generator-For-CTF/main/Install-WSI-PCAP-Generator.ps1)
 
 [Windows build status](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/actions) · [Source code](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/archive/refs/heads/main.zip) · [Report an issue](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/issues)
 
@@ -39,7 +39,7 @@ If Windows blocks the downloaded script, review the file before running it. The 
 
 ### Windows EXE (release assets)
 
-Download the Windows installer or the portable application in the [Releases](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/releases) section. Version 1.3.0 is published after the automated Windows build and installation checks succeed.
+Download the Windows installer or the portable application in the [Releases](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/releases) section. Version 1.3.0 has passed the automated Windows build, live preview smoke test, installation and uninstallation checks.
 
 | File | Purpose |
 |---|---|
