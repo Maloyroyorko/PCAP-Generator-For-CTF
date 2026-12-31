@@ -6,7 +6,7 @@
 
 **A standalone Windows tool for creating offline PCAP and PCAPNG challenges.**
 
-![Version](https://img.shields.io/badge/version-1.3.2-black)
+![Version](https://img.shields.io/badge/version-1.3.3-black)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-black)
 ![Challenge%20types](https://img.shields.io/badge/challenges-80-black)
 ![Formats](https://img.shields.io/badge/formats-PCAP%20%7C%20PCAPNG-black)
@@ -52,7 +52,7 @@ The Windows x64 build is unsigned. Verify the downloaded checksums before runnin
 1. Open the setup EXE.
 2. Choose your preferred folder on C:, D:, E: or another writable drive.
 3. Select the optional desktop shortcut and complete installation.
-4. Launch the generator. Choose a separate output folder for generated captures.
+4. Launch the generator. Select your permanent output folder once; it is remembered for future sessions.
 
 ## Features
 
@@ -64,6 +64,7 @@ The Windows x64 build is unsigned. Verify the downloaded checksums before runnin
 - Live capture size, packet count and batch file count calculated from the selected settings.
 - Separate organizer-only JSON answer sheets containing the correct flag, capture filename, SHA-256, byte size and evidence frame ranges, plus a batch checksum manifest.
 - High-contrast black-and-white desktop interface with Windows DPI awareness, larger typography, protocol filters, dedicated Flags & traffic and Advanced & output tabs, fixed live preview and an output-folder shortcut.
+- Persistent per-user output folder shared by installed and portable versions, with no silent fallback to another directory.
 - Offline runtime, no capture interface or packet transmission required.
 
 ## Build from source
@@ -84,7 +85,7 @@ python app.py
 3. Enter the main flag (for example, `WSI{training_example}`).
 4. Optionally specify a static decoy flag distinct from the main flag.
 5. Set the background profile and extra flows on Flags & traffic. Open Advanced & output to set the seed, optional base-noise override, TCP segmentation and batch count. The live preview reports exact capture bytes for valid settings; when the flag is blank it is an estimate using a sample flag.
-6. In Advanced & output, select an existing output directory. The app creates a unique subfolder and never intentionally overwrites earlier challenge sets.
+6. Select an existing output folder on first generation, or use **Advanced & output → Change**. The folder is saved per user in `%LOCALAPPDATA%/WSI-PCAP-Generator/settings.json` and reused across restarts. Every generated challenge set gets a unique subfolder under that location. If the saved drive or folder becomes unavailable, generation stops rather than silently switching locations. Change the folder explicitly to use another location.
 7. Generate. Share only files from the `public` folder. If enabled, the `organizer` folder contains JSON answer sheets, including the main flag, decoy, seed, hint, one-based evidence frame ranges, capture filename, byte size and SHA-256 of the complete saved capture. The same folder contains `SHA256SUMS.txt` with the hash for every capture in the batch. Keep the organizer folder private.
 
 Batch generation uses the same variant, level and flags with sequential seeds. Seed controls synthetic timestamps and background traffic ordering/content; the initial timestamp is fixed at a reproducible reference epoch. Flags are ordinary UTF-8 text up to 200 bytes; control characters and identical main/decoy flags are rejected.
@@ -224,5 +225,6 @@ Tests cover all 1,120 variant/difficulty/format combinations, packet/block lengt
 
 ## Author
 **Maloy Roy Orko** — [Web Security Insights](https://www.websecurityinsights.my.id/) · [GitHub](https://github.com/Maloyroyorko)
+
 
 

@@ -13,13 +13,45 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from generator import CATALOG, DIFFICULTIES, NOISE_PROFILES, SEGMENTS, MAX_EXTRA_NOISE, generate, preview_batch
 
-VERSION="1.3.2"
+VERSION="1.3.3"
 
 def asset(name):
     return Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) / name
 
 def unique_folder(parent):
     return Path(tempfile.mkdtemp(prefix="WSI-Challenge-",dir=parent))
+
+def output_settings_file():
+    if sys.platform=="win32":
+        base=Path(os.environ.get("LOCALAPPDATA") or Path.home()/"AppData"/"Local")
+    else:
+        base=Path(os.environ.get("XDG_CONFIG_HOME") or Path.home()/".config")
+    return base/"WSI-PCAP-Generator"/"settings.json"
+
+def load_output_directory(settings_file):
+    try:
+        value=json.loads(settings_file.read_text(encoding="utf-8")).get("output_directory")
+        if isinstance(value,str) and value and Path(value).is_absolute():
+            return value
+    except (OSError,ValueError,AttributeError):
+        pass
+    return ""
+
+def save_output_directory(settings_file,selected):
+    if not selected:raise ValueError("Choose an output directory")
+    directory=Path(selected).expanduser()
+    if not directory.is_absolute() or not directory.is_dir():
+        raise ValueError("Select an existing absolute output directory")
+    settings_file.parent.mkdir(parents=True,exist_ok=True)
+    pending=None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w",encoding="utf-8",dir=settings_file.parent,delete=False) as handle:
+            pending=Path(handle.name)
+            json.dump({"output_directory":str(directory)},handle,ensure_ascii=False,indent=2)
+        os.replace(pending,settings_file)
+    finally:
+        if pending is not None:pending.unlink(missing_ok=True)
+    return str(directory)
 
 def enable_high_dpi():
     if sys.platform != "win32":
@@ -82,8 +114,9 @@ def write_batch(parent,args,count,include_keys):
     return target,sum(len(x[0]) for x in results)
 
 class Application:
-    def __init__(self,root):
+    def __init__(self,root,settings_file=None):
         self.root=root
+        self.settings_file=settings_file if settings_file is not None else output_settings_file()
         self.scale=configure_scaling(root)
         px=lambda n:max(1,round(n*self.scale))
         self.px=px
@@ -123,9 +156,12 @@ class Application:
         self.preview_pool=ThreadPoolExecutor(max_workers=1)
         self.preview_timer=None;self.preview_cancel=None;self.preview_future=None;self.preview_id=0
         self.build_future=None;self.build_pool=ThreadPoolExecutor(max_workers=1)
-        self.destination=tk.StringVar(value=str(Path.home()/"Documents"))
-        if not Path(self.destination.get()).is_dir():self.destination.set(str(Path.home()))
-        self.key=tk.BooleanVar(value=True);self.status=tk.StringVar(value="Ready · Offline")
+        self.destination=tk.StringVar(value=load_output_directory(self.settings_file))
+        self.key=tk.BooleanVar(value=True)
+        status="Ready · Output folder saved" if self.destination.get() else "Choose an output folder on first generation"
+        if self.destination.get() and not Path(self.destination.get()).is_dir():
+            status="Saved output unavailable · reconnect or change folder"
+        self.status=tk.StringVar(value=status)
         self.last_output=None
 
         header=tk.Frame(root,bg="#171717",padx=px(24),pady=px(8));header.pack(fill="x")
@@ -206,10 +242,10 @@ class Application:
         self.count_entry=field(advanced,"Batch (1–20)",2,self.count)
         self.override_entry=field(advanced,"Base noise override",3,self.noise_override)
         self.segment_field=field(advanced,"TCP segmentation",4,self.segment_mode,list(SEGMENTS))
-        ttk.Label(advanced,text="Output directory",style="Panel.TLabel",font=(font[0],10,"bold")).grid(row=5,column=0,sticky="w",padx=(0,px(8)))
+        ttk.Label(advanced,text="Saved output folder",style="Panel.TLabel",font=(font[0],10,"bold")).grid(row=5,column=0,sticky="w",padx=(0,px(8)))
         destframe=ttk.Frame(advanced,style="Panel.TFrame");destframe.grid(row=5,column=1,sticky="ew",pady=px(3))
-        self.dest_entry=ttk.Entry(destframe,textvariable=self.destination);self.dest_entry.pack(side="left",fill="x",expand=True)
-        ttk.Button(destframe,text="Browse",command=self.browse).pack(side="right",padx=(px(4),0))
+        self.dest_entry=ttk.Entry(destframe,textvariable=self.destination,state="readonly");self.dest_entry.pack(side="left",fill="x",expand=True)
+        self.browse_button=ttk.Button(destframe,text="Change",command=self.browse);self.browse_button.pack(side="right",padx=(px(4),0))
         self.key_check=ttk.Checkbutton(advanced,text="Create organizer answer sheets + SHA-256",variable=self.key);self.key_check.grid(row=6,column=0,columnspan=2,sticky="w",pady=px(3))
         ttk.Label(advanced,text="Blank base override uses difficulty preset.",style="Muted.TLabel").grid(row=7,column=0,columnspan=2,sticky="w")
         for var in (self.variant,self.difficulty,self.fmt,self.flag,self.decoy,self.seed,self.noise,self.count,self.noise_profile,self.noise_override,self.segment_mode):
@@ -234,8 +270,18 @@ class Application:
             v=self.visible[selected[0]];self.variant.set(v);self.hint.configure(text=CATALOG[v])
 
     def browse(self):
-        value=filedialog.askdirectory(initialdir=self.destination.get(),mustexist=True)
-        if value:self.destination.set(value)
+        if self.build_future is not None and not self.build_future.done():return False
+        current=self.destination.get()
+        initial=current if current and Path(current).is_dir() else str(Path.home())
+        value=filedialog.askdirectory(title="Choose permanent output folder",initialdir=initial,mustexist=True)
+        if not value:return False
+        try:
+            saved=save_output_directory(self.settings_file,value)
+        except (OSError,ValueError) as ex:
+            messagebox.showerror("Cannot save output folder",str(ex));return False
+        self.destination.set(saved)
+        self.status.set("Output folder saved · Ready")
+        return True
 
     def open_output(self):
         if self.last_output and self.last_output.is_dir():
@@ -290,18 +336,19 @@ class Application:
     def run(self):
         if self.build_future is not None and not self.build_future.done():return
         try:
-            parent=Path(self.destination.get()).expanduser()
-            if not parent.is_dir():raise ValueError("Choose an existing output directory")
             args,count,_=self.settings()
             if not args[3].strip():raise ValueError("Enter the main flag")
+            if not self.destination.get() and not self.browse():return
+            parent=Path(self.destination.get())
+            if not parent.is_dir():raise ValueError("Saved output folder is unavailable. Reconnect the drive or change the folder in Advanced & output.")
         except (ValueError,OSError) as ex:
             messagebox.showerror("Generation error",str(ex));return
-        self.generate_button.configure(state="disabled")
+        self.generate_button.configure(state="disabled");self.browse_button.configure(state="disabled")
         self.status.set("Generating capture(s)…")
         self.build_future=self.build_pool.submit(write_batch,parent,args,count,self.key.get())
         def poll():
             if not self.build_future.done():self.root.after(120,poll);return
-            self.generate_button.configure(state="normal")
+            self.generate_button.configure(state="normal");self.browse_button.configure(state="normal")
             try:
                 target,total=self.build_future.result()
                 self.status.set(f"Created {count} capture(s) · {size_text(total)}")
@@ -324,8 +371,11 @@ class Application:
 
 def main():
     enable_high_dpi()
-    root=tk.Tk();app=Application(root)
-    if sys.argv[1:]==["--gui-self-test"]:
+    testing=sys.argv[1:]==["--gui-self-test"]
+    test_dir=tempfile.TemporaryDirectory() if testing else None
+    config=Path(test_dir.name)/"config"/"settings.json" if testing else None
+    root=tk.Tk();app=Application(root,config)
+    if testing:
         root.update()
         def visible(widget):
             assert widget.winfo_viewable(), str(widget)
@@ -369,8 +419,15 @@ def main():
         app.noise.set("12");size,packets=check_preview();assert packets>base_packets
         assert "12 (0 base + 12 extra)" in app.noise_summary.get()
         app.count.set("2");size,packets=check_preview()
-        with tempfile.TemporaryDirectory() as folder:
-            app.destination.set(folder)
+        with tempfile.TemporaryDirectory(dir=test_dir.name) as folder:
+            assert app.destination.get()==""
+            original_dialog=filedialog.askdirectory
+            filedialog.askdirectory=lambda **_kw:folder
+            try:
+                assert app.browse()
+            finally:
+                filedialog.askdirectory=original_dialog
+            assert load_output_directory(config)==folder
             errors=[]
             original_info,original_error=messagebox.showinfo,messagebox.showerror
             messagebox.showinfo=lambda *_args,**_kw:None
@@ -382,11 +439,20 @@ def main():
                     root.update();time.sleep(0.04)
                 assert not errors,errors
                 assert app.last_output is not None
+                assert app.last_output.parent==Path(folder)
                 assert sum(p.stat().st_size for p in (app.last_output/"public").glob("*.pcapng"))==size
                 assert len(list((app.last_output/"organizer").glob("*.json")))==2
             finally:
                 messagebox.showinfo,messagebox.showerror=original_info,original_error
-        app.close();return
+            app.close()
+            restarted=tk.Tk();second=Application(restarted,config)
+            assert second.destination.get()==folder
+            assert "saved" in second.status.get()
+            second.close()
+        missing_root=tk.Tk();missing_app=Application(missing_root,config)
+        assert missing_app.destination.get()==folder
+        assert "unavailable" in missing_app.status.get()
+        missing_app.close();test_dir.cleanup();return
     root.mainloop()
 
 if __name__=="__main__":

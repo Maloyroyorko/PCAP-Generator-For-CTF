@@ -216,6 +216,30 @@ class Tests(unittest.TestCase):
             self.assertEqual(len(list((output/"organizer").glob("*.json"))),3)
         cancel=threading.Event();cancel.set()
         self.assertIsNone(preview_batch(*args,3,cancel))
+    def test_persistent_output_folder(self):
+        from app import load_output_directory,save_output_directory,write_batch
+        with tempfile.TemporaryDirectory() as d:
+            base=Path(d)
+            settings=base/"config"/"settings.json"
+            first=base/"Selected output";first.mkdir()
+            second=base/"Other output";second.mkdir()
+            self.assertEqual(load_output_directory(settings),"")
+            self.assertEqual(save_output_directory(settings,str(first)),str(first))
+            self.assertEqual(load_output_directory(settings),str(first))
+            args=("HTTP response body","Easy","pcapng","WSI{correct}","",42,0,"Mixed office","Preset",None)
+            one,_=write_batch(Path(load_output_directory(settings)),args,1,True)
+            two,_=write_batch(Path(load_output_directory(settings)),args,1,True)
+            self.assertEqual(one.parent,first)
+            self.assertEqual(two.parent,first)
+            self.assertNotEqual(one,two)
+            with self.assertRaises(ValueError):save_output_directory(settings,str(base/"not present"))
+            self.assertEqual(load_output_directory(settings),str(first))
+            save_output_directory(settings,str(second))
+            self.assertEqual(load_output_directory(settings),str(second))
+            second.rmdir()
+            self.assertEqual(load_output_directory(settings),str(second))
+            settings.write_text("not JSON")
+            self.assertEqual(load_output_directory(settings),"")
     def test_organizer_capture_checksums(self):
         from app import write_batch
         for fmt in ("pcap","pcapng"):
