@@ -11,9 +11,10 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
+from puzzle import ENCODINGS, CIPHERS, CLUES
 from generator import CATALOG, DIFFICULTIES, NOISE_PROFILES, SEGMENTS, MAX_EXTRA_NOISE, generate, preview_batch
 
-VERSION="1.3.3"
+VERSION="1.4.0"
 
 def asset(name):
     return Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) / name
@@ -97,6 +98,8 @@ def size_text(n):
 
 def write_batch(parent,args,count,include_keys):
     results=[generate(*args[:5],args[5]+i,*args[6:]) for i in range(count)]
+    if not include_keys and any(key.get("flag_puzzle",{}).get("clue_mode")=="Organizer handout" for _,key in results):
+        raise ValueError("Enable organizer answer sheets for the handout clue")
     target=unique_folder(parent);public=target/"public";public.mkdir()
     if include_keys:organizer=target/"organizer";organizer.mkdir()
     checksums=[]
@@ -109,6 +112,8 @@ def write_batch(parent,args,count,include_keys):
             key.update(capture_filename=filename,capture_sha256=digest,capture_bytes=len(capture))
             (organizer/f"{name}.json").write_text(json.dumps(key,indent=2,ensure_ascii=False),encoding="utf-8")
             checksums.append(f"{digest}  ../public/{filename}")
+            if key.get("flag_puzzle",{}).get("clue_mode")=="Organizer handout":
+                (organizer/f"{name}-clue.json").write_text(json.dumps(key["flag_puzzle"]["clue"],indent=2),encoding="utf-8")
     if include_keys:
         (organizer/"SHA256SUMS.txt").write_text("\n".join(checksums)+"\n",encoding="utf-8")
     return target,sum(len(x[0]) for x in results)
@@ -152,6 +157,9 @@ class Application:
         self.noise=tk.StringVar(value="0");self.count=tk.StringVar(value="1")
         self.noise_profile=tk.StringVar(value="Mixed office");self.segment_mode=tk.StringVar(value="Preset")
         self.noise_override=tk.StringVar(value="")
+        self.cipher=tk.StringVar(value="None")
+        self.encoding_layers=[tk.StringVar(value="None") for _ in range(3)]
+        self.clue_mode=tk.StringVar(value="In capture")
         self.preview_text=tk.StringVar(value="Calculating capture size…")
         self.preview_pool=ThreadPoolExecutor(max_workers=1)
         self.preview_timer=None;self.preview_cancel=None;self.preview_future=None;self.preview_id=0
@@ -213,8 +221,9 @@ class Application:
         self.tabs=tabs
         core=ttk.Frame(tabs,style="Panel.TFrame",padding=px(8));tabs.add(core,text="Flags & traffic")
         advanced=ttk.Frame(tabs,style="Panel.TFrame",padding=px(8));tabs.add(advanced,text="Advanced & output")
-        self.core=core;self.advanced=advanced
-        for frame in (core,advanced):frame.columnconfigure(1,weight=1)
+        puzzle=ttk.Frame(tabs,style="Panel.TFrame",padding=px(8));tabs.insert(1,puzzle,text="Flag puzzle")
+        self.core=core;self.advanced=advanced;self.puzzle=puzzle
+        for frame in (core,advanced,puzzle):frame.columnconfigure(1,weight=1)
         def field(frame,text,row,var,values=None):
             ttk.Label(frame,text=text,style="Panel.TLabel",font=(font[0],10,"bold")).grid(row=row,column=0,sticky="w",padx=(0,px(9)),pady=px(3))
             w=ttk.Entry(frame,textvariable=var) if values is None else ttk.Combobox(frame,textvariable=var,values=values,state="readonly")
@@ -237,6 +246,11 @@ class Application:
             self.noise_summary.set(value)
         for var in (self.noise,self.noise_override,self.noise_profile,self.difficulty):var.trace_add("write",update_noise)
         update_noise()
+        self.cipher_field=field(puzzle,"Encryption",0,self.cipher,CIPHERS)
+        self.layer_fields=[field(puzzle,f"Encoding layer {i+1}",i+1,var,ENCODINGS) for i,var in enumerate(self.encoding_layers)]
+        self.clue_field=field(puzzle,"Solution clue",4,self.clue_mode,CLUES)
+        ttk.Label(puzzle,text="Encryption runs first; layers apply in order. Players reverse the layers, then decrypt.",style="Muted.TLabel",wraplength=px(300),justify="left").grid(row=5,column=0,columnspan=2,sticky="ew",pady=px(4))
+        ttk.Label(puzzle,text="Organizer handout: distribute the separate clue JSON when needed. Exercise keys are not for secure storage.",style="Muted.TLabel",wraplength=px(300),justify="left").grid(row=6,column=0,columnspan=2,sticky="ew",pady=px(4))
         self.seed_entry=field(advanced,"Seed",0,self.seed)
         ttk.Button(advanced,text="Randomize seed",command=lambda:self.seed.set(str(secrets.randbelow(2**63)))).grid(row=1,column=1,sticky="e",pady=(0,px(2)))
         self.count_entry=field(advanced,"Batch (1–20)",2,self.count)
@@ -248,7 +262,7 @@ class Application:
         self.browse_button=ttk.Button(destframe,text="Change",command=self.browse);self.browse_button.pack(side="right",padx=(px(4),0))
         self.key_check=ttk.Checkbutton(advanced,text="Create organizer answer sheets + SHA-256",variable=self.key);self.key_check.grid(row=6,column=0,columnspan=2,sticky="w",pady=px(3))
         ttk.Label(advanced,text="Blank base override uses difficulty preset.",style="Muted.TLabel").grid(row=7,column=0,columnspan=2,sticky="w")
-        for var in (self.variant,self.difficulty,self.fmt,self.flag,self.decoy,self.seed,self.noise,self.count,self.noise_profile,self.noise_override,self.segment_mode):
+        for var in (self.variant,self.difficulty,self.fmt,self.flag,self.decoy,self.seed,self.noise,self.count,self.noise_profile,self.noise_override,self.segment_mode,self.cipher,*self.encoding_layers,self.clue_mode,self.key):
             var.trace_add("write",self.schedule_preview)
         root.protocol("WM_DELETE_WINDOW",self.close)
         self.schedule_preview()
@@ -298,7 +312,10 @@ class Application:
         flag=self.flag.get();placeholder=preview and not flag.strip()
         if placeholder:flag="WSI{preview_example}"
         if placeholder and self.decoy.get()==flag:flag="WSI{preview_placeholder}"
-        args=(self.variant.get(),self.difficulty.get(),self.fmt.get(),flag,self.decoy.get(),seed,noise,self.noise_profile.get(),self.segment_mode.get(),override)
+        puzzle=(self.cipher.get(),tuple(var.get() for var in self.encoding_layers),self.clue_mode.get())
+        if puzzle[2]=="Organizer handout" and (puzzle[0]!="None" or any(x!="None" for x in puzzle[1])) and not self.key.get():
+            raise ValueError("Enable organizer answer sheets for the handout clue")
+        args=(self.variant.get(),self.difficulty.get(),self.fmt.get(),flag,self.decoy.get(),seed,noise,self.noise_profile.get(),self.segment_mode.get(),override,puzzle)
         return args,count,placeholder
 
     def schedule_preview(self,*_):
@@ -313,10 +330,10 @@ class Application:
         self.preview_timer=None
         if current!=self.preview_id:return
         try:args,count,placeholder=self.settings(preview=True)
-        except ValueError:
-            self.preview_text.set("Preview unavailable · check settings");return
+        except ValueError as ex:
+            self.preview_text.set(f"Preview unavailable · {ex}");return
         cancel=threading.Event();self.preview_cancel=cancel
-        future=self.preview_pool.submit(preview_batch,*args,count,cancel)
+        future=self.preview_pool.submit(preview_batch,*args[:-1],count,cancel,args[-1])
         self.preview_future=future
         def poll():
             if current!=self.preview_id:return
@@ -327,8 +344,8 @@ class Application:
                 total,packets=result
                 label="Estimate (sample flag)" if placeholder else "Capture size"
                 self.preview_text.set(f"{label}: {size_text(total)} · {packets:,} packets · {count} file(s)")
-            except (ValueError,OSError):
-                self.preview_text.set("Preview unavailable · check settings")
+            except (ValueError,OSError) as ex:
+                self.preview_text.set(f"Preview unavailable · {ex}")
             except Exception:
                 self.preview_text.set("Preview unavailable")
         self.root.after(120,poll)
@@ -392,6 +409,9 @@ def main():
             app.tabs.select(app.core);root.update()
             for widget in (app.flag_entry,app.decoy_entry,app.difficulty_field,app.format_field,app.profile_field,app.noise_entry,app.preview_label,app.generate_button,app.open_button):
                 visible(widget)
+            app.tabs.select(app.puzzle);root.update()
+            for widget in (app.cipher_field,*app.layer_fields,app.clue_field,app.preview_label,app.generate_button):
+                visible(widget)
             app.tabs.select(app.advanced);root.update()
             for widget in (app.seed_entry,app.count_entry,app.override_entry,app.segment_field,app.dest_entry,app.key_check,app.preview_label,app.generate_button):
                 visible(widget)
@@ -403,7 +423,7 @@ def main():
         app.noise_profile.set("Mixed office");app.noise_override.set("0")
         def check_preview():
             args,count,placeholder=app.settings(preview=True)
-            size,packets=preview_batch(*args,count)
+            size,packets=preview_batch(*args[:-1],count,puzzle=args[-1])
             deadline=time.monotonic()+10
             expected=f"{size_text(size)} · {packets:,} packets · {count} file(s)"
             while time.monotonic()<deadline:
@@ -418,6 +438,9 @@ def main():
         app.decoy.set("WSI{draft}");assert check_preview()[0]>base_size
         app.noise.set("12");size,packets=check_preview();assert packets>base_packets
         assert "12 (0 base + 12 extra)" in app.noise_summary.get()
+        app.cipher.set("AES-256-GCM");app.encoding_layers[0].set("Base32")
+        app.encoding_layers[1].set("Reverse text");check_preview()
+        app.clue_mode.set("Organizer handout")
         app.count.set("2");size,packets=check_preview()
         with tempfile.TemporaryDirectory(dir=test_dir.name) as folder:
             assert app.destination.get()==""
@@ -441,7 +464,8 @@ def main():
                 assert app.last_output is not None
                 assert app.last_output.parent==Path(folder)
                 assert sum(p.stat().st_size for p in (app.last_output/"public").glob("*.pcapng"))==size
-                assert len(list((app.last_output/"organizer").glob("*.json")))==2
+                assert len(list((app.last_output/"organizer").glob("*-clue.json")))==2
+                assert json.loads((app.last_output/"organizer"/"challenge-01.json").read_text())["main_flag"]=="WSI{a_longer_test_flag}"
             finally:
                 messagebox.showinfo,messagebox.showerror=original_info,original_error
             app.close()

@@ -6,7 +6,7 @@
 
 **A standalone Windows tool for creating offline PCAP and PCAPNG challenges.**
 
-![Version](https://img.shields.io/badge/version-1.3.3-black)
+![Version](https://img.shields.io/badge/version-1.4.0-black)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-black)
 ![Challenge%20types](https://img.shields.io/badge/challenges-80-black)
 ![Formats](https://img.shields.io/badge/formats-PCAP%20%7C%20PCAPNG-black)
@@ -89,6 +89,19 @@ python app.py
 7. Generate. Share only files from the `public` folder. If enabled, the `organizer` folder contains JSON answer sheets, including the main flag, decoy, seed, hint, one-based evidence frame ranges, capture filename, byte size and SHA-256 of the complete saved capture. The same folder contains `SHA256SUMS.txt` with the hash for every capture in the batch. Keep the organizer folder private.
 
 Batch generation uses the same variant, level and flags with sequential seeds. Seed controls synthetic timestamps and background traffic ordering/content; the initial timestamp is fixed at a reproducible reference epoch. Flags are ordinary UTF-8 text up to 200 bytes; control characters and identical main/decoy flags are rejected.
+
+## Flag puzzle builder
+
+Open **Flag puzzle** to set optional encryption and up to three reversible encoding layers. The original flag remains in the private organizer answer sheet.
+
+- Encodings: Base64, URL-safe Base64, Base32, hex, percent encoding, ROT13, reverse text, gzip + Base64, and bzip2 + Base64.
+- Encryption: AES-256-GCM and ChaCha20-Poly1305 using deterministic exercise keys. These keys are challenge material, not suitable for protecting sensitive data.
+- Choose **In capture** to include a separate fictional HTTP clue document, or **Organizer handout** to keep the recipe and key in a shareable clue JSON separate from the answer sheet. The handout requires organizer answer sheets to be enabled.
+- Encryption applies first, output as Base64, then encoding layers apply in order. Players reverse the layers and decrypt using the clue. Existing protocol templates may apply their own additional document formatting.
+- HTTP and TCP allow puzzle values up to 2,048 bytes. Other templates retain a 200-byte limit. The live preview reports invalid combinations; choose fewer layers or an HTTP/TCP template.
+- The capture remains synthetic and offline; nothing is transmitted. The original correct flag, transformation recipe, and capture SHA-256 are stored privately.
+
+For source runs, install the pinned dependency with `python -m pip install -r requirements.txt`. The Windows installer bundles it.
 
 ## Challenge catalogue
 | Challenge | Intended player activity |
@@ -225,6 +238,7 @@ Tests cover all 1,120 variant/difficulty/format combinations, packet/block lengt
 
 ## Author
 **Maloy Roy Orko** — [Web Security Insights](https://www.websecurityinsights.my.id/) · [GitHub](https://github.com/Maloyroyorko)
+
 
 
 

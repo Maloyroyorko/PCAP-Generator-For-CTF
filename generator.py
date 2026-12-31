@@ -15,6 +15,7 @@ import random
 import struct
 from dataclasses import dataclass
 from urllib.parse import urlencode
+from puzzle import encode_flag
 
 CATALOG = {
     "HTTP response body": "Read the response body.",
@@ -248,7 +249,7 @@ def serialize(packets,fmt):
     else: raise ValueError("Unsupported format")
     return bytes(out)
 
-def generate(variant,difficulty,fmt,flag,decoy="",seed=12345,extra_noise=0,noise_profile="Telemetry",segment_mode="Preset",noise_override=None):
+def generate(variant,difficulty,fmt,flag,decoy="",seed=12345,extra_noise=0,noise_profile="Telemetry",segment_mode="Preset",noise_override=None,puzzle=None):
     if variant not in CATALOG or difficulty not in DIFFICULTIES: raise ValueError("Unknown challenge type or difficulty")
     if fmt not in ("pcap","pcapng"): raise ValueError("Choose PCAP or PCAPNG")
     for value in (flag,decoy):
@@ -259,6 +260,10 @@ def generate(variant,difficulty,fmt,flag,decoy="",seed=12345,extra_noise=0,noise
     if not isinstance(extra_noise,int) or not 0<=extra_noise<=MAX_EXTRA_NOISE: raise ValueError(f"Extra noise must be 0–{MAX_EXTRA_NOISE}")
     if noise_profile not in NOISE_PROFILES or segment_mode not in SEGMENTS: raise ValueError("Unknown noise profile or segmentation option")
     if noise_override is not None and (not isinstance(noise_override,int) or not 0<=noise_override<=MAX_EXTRA_NOISE):raise ValueError(f"Noise override must be 0–{MAX_EXTRA_NOISE}")
+    original_flag=flag
+    flag,puzzle_data=encode_flag(flag,seed,puzzle)
+    if puzzle_data and not variant.startswith(("HTTP","TCP")) and len(flag.encode("utf-8"))>200:
+        raise ValueError("Puzzle value exceeds this protocol's 200-byte limit; choose HTTP or TCP")
     b=Builder(seed)
     n=0 if noise_profile=="None" else (DIFFICULTIES[difficulty] if noise_override is None else noise_override)+extra_noise
     before=b.rng.randrange(n+1);b.noise(before,noise_profile)
@@ -436,17 +441,23 @@ def generate(variant,difficulty,fmt,flag,decoy="",seed=12345,extra_noise=0,noise
         z=Host(11,25)
         messages=[(True,b"220 mail.example ESMTP\r\n"),(False,b"EHLO training.example\r\n"),(True,b"250 OK\r\n"),(False,b"MAIL FROM:<sender@example.invalid>\r\n"),(True,b"250 OK\r\n"),(False,b"RCPT TO:<recipient@example.invalid>\r\n"),(True,b"250 OK\r\n"),(False,b"DATA\r\n"),(True,b"354 End with dot\r\n"),(False,b"Subject: Training message\r\n\r\n"+f+b"\r\n.\r\n")]
         first,last=b.conversation(a,z,messages,chunks[difficulty])
+    if puzzle_data and puzzle_data["clue_mode"]=="In capture":
+        clue_bytes=json.dumps(puzzle_data["clue"],ensure_ascii=False).encode()
+        clue_request=b"GET /puzzle-clue.json HTTP/1.1\r\nHost: training.example\r\n\r\n"
+        cfirst,clast=b.conversation(Host(12,42001),Host(13,80),[(False,clue_request),(True,response(clue_bytes,b"",b"application/json"))],chunks[difficulty])
+        puzzle_data.update(clue_packet_start=cfirst,clue_packet_end=clast)
     b.noise(n-before,noise_profile)
-    key={"variant":variant,"difficulty":difficulty,"format":fmt,"seed":seed,"main_flag":flag,"decoy_flag":decoy,"hint":CATALOG[variant],"packet_count":len(b.packets),"evidence_packet_start":first,"evidence_packet_end":last,"synthetic":True,"noise_profile":noise_profile,"background_flows":n,"segment_mode":segment_mode,"noise_override":noise_override,"extra_noise":extra_noise}
+    key={"variant":variant,"difficulty":difficulty,"format":fmt,"seed":seed,"main_flag":original_flag,"decoy_flag":decoy,"hint":CATALOG[variant],"packet_count":len(b.packets),"evidence_packet_start":first,"evidence_packet_end":last,"synthetic":True,"noise_profile":noise_profile,"background_flows":n,"segment_mode":segment_mode,"noise_override":noise_override,"extra_noise":extra_noise}
+    if puzzle_data:key["flag_puzzle"]=puzzle_data
     return serialize(b.packets,fmt),key
 
 
-def preview_batch(variant,difficulty,fmt,flag,decoy,seed,extra_noise,noise_profile,segment_mode,noise_override,count,cancel=None):
+def preview_batch(variant,difficulty,fmt,flag,decoy,seed,extra_noise,noise_profile,segment_mode,noise_override,count,cancel=None,puzzle=None):
     if not isinstance(count,int) or not 1<=count<=20 or not isinstance(seed,int) or seed+count-1>=2**63:
         raise ValueError("Batch must be 1–20 and seed must allow all batch entries")
     total_packets=total_bytes=0
     for i in range(count):
         if cancel is not None and cancel.is_set():return None
-        blob,key=generate(variant,difficulty,fmt,flag,decoy,seed+i,extra_noise,noise_profile,segment_mode,noise_override)
+        blob,key=generate(variant,difficulty,fmt,flag,decoy,seed+i,extra_noise,noise_profile,segment_mode,noise_override,puzzle)
         total_bytes+=len(blob);total_packets+=key["packet_count"]
     return total_bytes,total_packets

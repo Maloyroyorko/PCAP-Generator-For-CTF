@@ -216,6 +216,74 @@ class Tests(unittest.TestCase):
             self.assertEqual(len(list((output/"organizer").glob("*.json"))),3)
         cancel=threading.Event();cancel.set()
         self.assertIsNone(preview_batch(*args,3,cancel))
+    def test_puzzle_layers_and_encryption(self):
+        import codecs
+        from urllib.parse import unquote_to_bytes
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM,ChaCha20Poly1305
+        from puzzle import ENCODINGS,CIPHERS
+        flag="WSI{training_秘密_123}"
+        def recover(data,clue):
+            for stage in reversed(clue["encoding_layers"]):
+                if stage=="Base64":data=base64.b64decode(data)
+                elif stage=="Base64 URL-safe":data=base64.urlsafe_b64decode(data)
+                elif stage=="Base32":data=base64.b32decode(data)
+                elif stage=="Hex":data=bytes.fromhex(data.decode())
+                elif stage=="Percent encoding":data=unquote_to_bytes(data.decode())
+                elif stage=="ROT13":data=codecs.decode(data.decode(),"rot_13").encode()
+                elif stage=="Reverse text":data=data.decode()[::-1].encode()
+                elif stage=="Gzip + Base64":data=gzip.decompress(base64.b64decode(data))
+                elif stage=="Bzip2 + Base64":data=bz2.decompress(base64.b64decode(data))
+            if clue["cipher"]!="None":
+                key=bytes.fromhex(clue["key_hex"]);nonce=bytes.fromhex(clue["nonce_hex"])
+                cipher=AESGCM(key) if clue["cipher"]=="AES-256-GCM" else ChaCha20Poly1305(key)
+                data=cipher.decrypt(nonce,base64.b64decode(data),None)
+            return data.decode()
+        for fmt in ("pcap","pcapng"):
+            options=[("None",(stage,"None","None"),"In capture") for stage in ENCODINGS if stage!="None"]
+            options += [(cipher,("Base32","Reverse text","Hex"),"In capture") for cipher in CIPHERS if cipher!="None"]
+            for opt in options:
+                with self.subTest(fmt=fmt,option=opt):
+                    args=("HTTP JSON document","Hard",fmt,flag,"WSI{draft}",42,3,"Mixed office","32-byte stream segments",None)
+                    blob,key=generate(*args,opt)
+                    self.assertEqual(key["main_flag"],flag)
+                    frames=unpack_capture(blob,fmt);contents=[payload(frame) for frame in frames]
+                    doc=b"".join(contents[key["evidence_packet_start"]-1:key["evidence_packet_end"]])
+                    value=json.loads(doc.split(b"\r\n\r\n",1)[1])["value"]
+                    puzzle=key["flag_puzzle"]
+                    clue_doc=b"".join(contents[puzzle["clue_packet_start"]-1:puzzle["clue_packet_end"]])
+                    clue=json.loads(clue_doc.split(b"\r\n\r\n",1)[1])
+                    self.assertEqual(clue,puzzle["clue"])
+                    self.assertEqual(recover(value.encode(),clue),flag)
+                    self.assertNotIn(flag.encode(),b"".join(contents))
+                    self.assertEqual(blob,generate(*args,opt)[0])
+                    self.assertEqual(preview_batch(*args,1,puzzle=opt),(len(blob),len(frames)))
+        for variant in CATALOG:
+            blob,key=generate(variant,"Medium","pcap","WSI{test_flag}",puzzle=("None",("Base64","None","None"),"In capture"))
+            self.assertEqual(key["main_flag"],"WSI{test_flag}")
+            self.assertEqual(len(unpack_capture(blob,"pcap")),key["packet_count"])
+    def test_puzzle_handout_and_limits(self):
+        from app import write_batch
+        args=("HTTP response body","Hard","pcapng","WSI{private_flag}","",42,0,"None","Preset",None)
+        opt=("ChaCha20-Poly1305",("Base64","Hex","None"),"Organizer handout")
+        blob,key=generate(*args,opt)
+        self.assertNotIn(b"puzzle-clue.json",blob)
+        self.assertNotIn(key["flag_puzzle"]["clue"]["key_hex"].encode(),blob)
+        with tempfile.TemporaryDirectory() as d:
+            out,total=write_batch(Path(d),args+(opt,),2,True)
+            self.assertEqual(preview_batch(*args,2,puzzle=opt)[0],total)
+            clue=json.loads((out/"organizer"/"challenge-01-clue.json").read_text())
+            answer=json.loads((out/"organizer"/"challenge-01.json").read_text())
+            self.assertEqual(clue,answer["flag_puzzle"]["clue"])
+            self.assertNotIn("main_flag",clue)
+            self.assertEqual(answer["main_flag"],args[3])
+            self.assertEqual(len(list((out/"public").iterdir())),2)
+            with self.assertRaises(ValueError):write_batch(Path(d),args+(opt,),1,False)
+        with self.assertRaises(ValueError):
+            generate("DNS TXT answer","Hard","pcap","x"*190,puzzle=("None",("Hex","None","None"),"In capture"))
+        with self.assertRaises(ValueError):
+            generate("HTTP response body","Hard","pcap","x"*200,puzzle=("AES-256-GCM",("Hex","Hex","Hex"),"In capture"))
+        with self.assertRaises(ValueError):
+            generate(*args,("Invalid",("None","None","None"),"In capture"))
     def test_persistent_output_folder(self):
         from app import load_output_directory,save_output_directory,write_batch
         with tempfile.TemporaryDirectory() as d:

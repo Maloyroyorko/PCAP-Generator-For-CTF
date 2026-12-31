@@ -1,7 +1,7 @@
 param([switch]$Install)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
-$version = '1.3.3'
+$version = '1.4.0'
 $setup = Join-Path $PSScriptRoot "release\WSI-PCAP-Generator-Setup-v$version.exe"
 $portable = Join-Path $PSScriptRoot 'dist\WSI-PCAP-Generator.exe'
 
@@ -29,7 +29,7 @@ Write-Host 'Step 1/4 - Prepare isolated build environment'
 & py -3.12 -m venv .venv
 Assert-Success 'Virtual environment creation'
 $python = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
-& $python -m pip install --disable-pip-version-check 'pyinstaller==6.12.0'
+& $python -m pip install --disable-pip-version-check 'pyinstaller==6.12.0' -r requirements.txt
 Assert-Success 'PyInstaller installation'
 
 Write-Host 'Step 2/4 - Run regression tests'
