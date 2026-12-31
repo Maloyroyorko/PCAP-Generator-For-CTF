@@ -6,7 +6,7 @@
 
 **A standalone Windows tool for creating offline PCAP and PCAPNG challenges.**
 
-![Version](https://img.shields.io/badge/version-1.3.0-black)
+![Version](https://img.shields.io/badge/version-1.3.1-black)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-black)
 ![Challenge%20types](https://img.shields.io/badge/challenges-80-black)
 ![Formats](https://img.shields.io/badge/formats-PCAP%20%7C%20PCAPNG-black)
@@ -39,7 +39,7 @@ If Windows blocks the downloaded script, review the file before running it. The 
 
 ### Windows EXE (release assets)
 
-Download the Windows installer or the portable application in the [Releases](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/releases) section. Version 1.3.0 has passed the automated Windows build, live preview smoke test, installation and uninstallation checks.
+Download the Windows installer or the portable application in the [Releases](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/releases) section. The v1.3.1 Windows release is published after automated packaging, GUI regression, installation and uninstallation checks pass. Until then, the download badges point to the previous release.
 
 | File | Purpose |
 |---|---|
@@ -63,7 +63,7 @@ The Windows x64 build is unsigned. Verify the downloaded checksums before runnin
 - Six background traffic profiles, adjustable base noise and extra noise, configurable stream segmentation and batch generation.
 - Live capture size, packet count and batch file count calculated from the selected settings.
 - Separate organizer-only JSON answer sheets containing evidence frame ranges.
-- High-contrast black-and-white desktop interface with Windows DPI awareness, larger typography, protocol filters, scrollable settings and an output-folder shortcut.
+- High-contrast black-and-white desktop interface with Windows DPI awareness, larger typography, protocol filters, dedicated Flags & traffic and Advanced & output tabs, fixed live preview and an output-folder shortcut.
 - Offline runtime, no capture interface or packet transmission required.
 
 ## Build from source
@@ -83,8 +83,8 @@ python app.py
 2. Choose Beginner, Easy, Medium, Hard, Advanced, Expert or Extreme, and PCAP or PCAPNG.
 3. Enter the main flag (for example, `WSI{training_example}`).
 4. Optionally specify a static decoy flag distinct from the main flag.
-5. Set the seed, background profile, optional base-noise override, extra flows, TCP segmentation and batch count. The live preview reports exact capture bytes for valid settings; when the flag is blank it is an estimate using a sample flag.
-6. Select an existing output directory. The app creates a unique subfolder and never intentionally overwrites earlier challenge sets.
+5. Set the background profile and extra flows on Flags & traffic. Open Advanced & output to set the seed, optional base-noise override, TCP segmentation and batch count. The live preview reports exact capture bytes for valid settings; when the flag is blank it is an estimate using a sample flag.
+6. In Advanced & output, select an existing output directory. The app creates a unique subfolder and never intentionally overwrites earlier challenge sets.
 7. Generate. Share only files from the `public` folder. If enabled, the `organizer` folder contains JSON answer sheets, including the main flag, decoy, seed, hint and one-based evidence frame ranges. Keep it private.
 
 Batch generation uses the same variant, level and flags with sequential seeds. Seed controls synthetic timestamps and background traffic ordering/content; the initial timestamp is fixed at a reproducible reference epoch. Flags are ordinary UTF-8 text up to 200 bytes; control characters and identical main/decoy flags are rejected.
@@ -220,7 +220,8 @@ All IP addresses are in the documentation network 192.0.2.0/24. Domains use fict
 python -m unittest discover -s tests -v
 ```
 
-Tests cover all 1,120 variant/difficulty/format combinations, packet/block lengths, Ethernet/IP framing, IPv4/TCP/ICMP checksums, flag retrieval, decoys, deterministic output, input limits and equivalent packet contents across PCAP and PCAPNG. The Windows workflow checks portable and installed executable startup, GUI initialization and protocol filtering, a custom-location silent installation and uninstallation. The regression suite also checks all traffic profiles and segment settings and compares the preview to actual saved capture bytes. Independent Wireshark interoperability and interactive GUI checks are separate from the regression suite.
+Tests cover all 1,120 variant/difficulty/format combinations, packet/block lengths, Ethernet/IP framing, IPv4/TCP/ICMP checksums, flag retrieval, decoys, deterministic output, input limits and equivalent packet contents across PCAP and PCAPNG. The Windows workflow checks portable and installed executable startup, GUI control visibility at default and minimum window sizes, protocol filtering, flag and noise preview updates, and generation through the interface, a custom-location silent installation and uninstallation. The regression suite also checks all traffic profiles and segment settings and compares the preview to actual saved capture bytes. Independent Wireshark interoperability and interactive GUI checks are separate from the regression suite.
 
 ## Author
 **Maloy Roy Orko** — [Web Security Insights](https://www.websecurityinsights.my.id/) · [GitHub](https://github.com/Maloyroyorko)
+

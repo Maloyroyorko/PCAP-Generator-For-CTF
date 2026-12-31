@@ -12,7 +12,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from generator import CATALOG, DIFFICULTIES, NOISE_PROFILES, SEGMENTS, MAX_EXTRA_NOISE, generate, preview_batch
 
-VERSION="1.3.0"
+VERSION="1.3.1"
 
 def asset(name):
     return Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) / name
@@ -80,21 +80,21 @@ class Application:
         self.px=px
         root.title("WSI | PCAP CTF Generator")
         screen_w,screen_h=root.winfo_screenwidth(),root.winfo_screenheight()
-        root.geometry(f"{min(px(1120),max(640,screen_w-40))}x{min(px(790),max(500,screen_h-100))}")
-        root.minsize(min(px(880),max(640,screen_w-40)),min(px(610),max(480,screen_h-100)))
+        root.geometry(f"{min(px(1120),max(640,screen_w-40))}x{min(px(720),max(500,screen_h-100))}")
+        root.minsize(min(px(880),max(640,screen_w-40)),min(px(600),max(480,screen_h-100)))
         root.configure(bg="#f3f3f3")
         try:root.iconbitmap(str(asset("wsi.ico")))
         except tk.TclError:pass
         style=ttk.Style(root);style.theme_use("clam")
-        font=("Segoe UI",11) if sys.platform=="win32" else ("TkDefaultFont",11)
+        font=("Segoe UI",10) if sys.platform=="win32" else ("TkDefaultFont",10)
         self.font=font
         style.configure(".",font=font,background="#f3f3f3",foreground="#171717")
         style.configure("TFrame",background="#f3f3f3")
         style.configure("Panel.TFrame",background="#ffffff")
         style.configure("Panel.TLabel",background="#ffffff",foreground="#171717")
         style.configure("Muted.TLabel",background="#ffffff",foreground="#454545")
-        style.configure("TEntry",padding=px(8),fieldbackground="#ffffff",foreground="#151515",bordercolor="#858585",lightcolor="#ffffff",darkcolor="#ffffff",insertcolor="#151515")
-        style.configure("TCombobox",padding=px(7),fieldbackground="#ffffff",foreground="#151515",bordercolor="#858585",arrowcolor="#171717")
+        style.configure("TEntry",padding=px(5),fieldbackground="#ffffff",foreground="#151515",bordercolor="#858585",lightcolor="#ffffff",darkcolor="#ffffff",insertcolor="#151515")
+        style.configure("TCombobox",padding=px(5),fieldbackground="#ffffff",foreground="#151515",bordercolor="#858585",arrowcolor="#171717")
         style.map("TCombobox",fieldbackground=[("readonly","#ffffff")],foreground=[("readonly","#151515")],selectbackground=[("readonly","#ffffff")],selectforeground=[("readonly","#151515")])
         style.configure("TButton",padding=(px(10),px(7)),background="#e9e9e9",foreground="#171717",bordercolor="#858585")
         style.map("TButton",background=[("active","#d8d8d8")])
@@ -119,26 +119,33 @@ class Application:
         self.key=tk.BooleanVar(value=True);self.status=tk.StringVar(value="Ready · Offline")
         self.last_output=None
 
-        header=tk.Frame(root,bg="#171717",padx=px(24),pady=px(16));header.pack(fill="x")
+        header=tk.Frame(root,bg="#171717",padx=px(24),pady=px(8));header.pack(fill="x")
         tk.Label(header,text="WSI",bg="#ffffff",fg="#171717",font=(font[0],21,"bold"),padx=px(10),pady=px(5)).pack(side="left",padx=(0,px(16)))
         title=tk.Frame(header,bg="#171717");title.pack(side="left",fill="x",expand=True)
-        tk.Label(title,text="PCAP CTF Generator",font=(font[0],22,"bold"),bg="#171717",fg="#ffffff").pack(anchor="w")
+        tk.Label(title,text="PCAP CTF Generator",font=(font[0],19,"bold"),bg="#171717",fg="#ffffff").pack(anchor="w")
         tk.Label(title,text="Maloy Roy Orko | Web Security Insights",font=(font[0],10),bg="#171717",fg="#e4e4e4").pack(anchor="w")
         tk.Label(header,text="v"+VERSION,bg="#171717",fg="#ffffff",font=(font[0],11,"bold")).pack(side="right",padx=(px(8),0))
 
-        footer=tk.Frame(root,bg="#ffffff",padx=px(20),pady=px(10));footer.pack(side="bottom",fill="x")
+        footer=tk.Frame(root,bg="#ffffff",padx=px(16),pady=px(6));footer.pack(side="bottom",fill="x")
+        footer.columnconfigure(0,weight=1)
+        self.preview_label=tk.Label(footer,textvariable=self.preview_text,width=1,anchor="w",bg="#ffffff",fg="#171717",font=(font[0],11,"bold"),justify="left")
+        self.preview_label.grid(row=0,column=0,sticky="ew",padx=(0,px(8)))
+        self.generate_button=ttk.Button(footer,text="Generate capture",style="Primary.TButton",command=self.run)
+        self.generate_button.grid(row=0,column=1,rowspan=2,sticky="ns",padx=(px(6),0))
         self.open_button=ttk.Button(footer,text="Open output folder",command=self.open_output,state="disabled")
-        self.open_button.pack(side="right")
-        tk.Label(footer,textvariable=self.status,anchor="w",bg="#ffffff",fg="#171717",font=(font[0],10,"bold")).pack(side="left",fill="x",expand=True)
-        body=ttk.Frame(root,padding=px(14));body.pack(fill="both",expand=True)
+        self.open_button.grid(row=2,column=1,sticky="ew",pady=(px(3),0))
+        tk.Label(footer,textvariable=self.status,anchor="w",bg="#ffffff",fg="#171717",font=(font[0],10)).grid(row=1,column=0,sticky="ew")
+        tk.Label(footer,text="Share only the public folder.",anchor="w",bg="#ffffff",fg="#454545",font=(font[0],9)).grid(row=2,column=0,sticky="ew")
+        self.preview_label.bind("<Configure>",lambda event:self.preview_label.configure(wraplength=max(px(100),event.width-px(8))))
+        body=ttk.Frame(root,padding=px(8));body.pack(fill="both",expand=True)
         body.columnconfigure(0,weight=2,uniform="panels");body.columnconfigure(1,weight=3,uniform="panels");body.rowconfigure(0,weight=1)
-        left=ttk.Frame(body,style="Panel.TFrame",padding=px(14));left.grid(row=0,column=0,sticky="nsew",padx=(0,px(10)))
+        left=ttk.Frame(body,style="Panel.TFrame",padding=px(10));left.grid(row=0,column=0,sticky="nsew",padx=(0,px(10)))
         right=ttk.Frame(body,style="Panel.TFrame");right.grid(row=0,column=1,sticky="nsew")
         ttk.Label(left,text="Challenge catalogue",style="Panel.TLabel",font=(font[0],16,"bold")).pack(anchor="w")
-        ttk.Label(left,text="Protocol",style="Panel.TLabel").pack(anchor="w",pady=(px(12),px(4)))
+        ttk.Label(left,text="Protocol",style="Panel.TLabel").pack(anchor="w",pady=(px(6),px(3)))
         categories=["All protocols"]+sorted({category(x) for x in CATALOG})
         ttk.Combobox(left,textvariable=self.category,values=categories,state="readonly").pack(fill="x")
-        ttk.Label(left,text="Search variants",style="Panel.TLabel").pack(anchor="w",pady=(px(10),px(4)))
+        ttk.Label(left,text="Search variants",style="Panel.TLabel").pack(anchor="w",pady=(px(5),px(3)))
         ttk.Entry(left,textvariable=self.query).pack(fill="x",pady=(0,px(8)))
         self.result_count=ttk.Label(left,style="Muted.TLabel");self.result_count.pack(anchor="w",pady=(0,px(6)))
         listframe=ttk.Frame(left,style="Panel.TFrame");listframe.pack(fill="both",expand=True)
@@ -147,63 +154,55 @@ class Application:
         self.listbox.pack(side="left",fill="both",expand=True);scroll.pack(side="right",fill="y")
         self.listbox.bind("<<ListboxSelect>>",self.on_select)
         self.query.trace_add("write",lambda *_:self.filter());self.category.trace_add("write",lambda *_:self.filter())
-        self.hint=ttk.Label(left,style="Muted.TLabel",wraplength=px(300),justify="left");self.hint.pack(fill="x",pady=(px(10),0))
+        self.hint=ttk.Label(left,style="Muted.TLabel",wraplength=px(300),justify="left");self.hint.pack(side="bottom",fill="x",pady=(px(5),0),before=listframe)
         left.bind("<Configure>",lambda event:self.hint.configure(wraplength=max(px(120),event.width-px(30))))
         self.filter()
 
-        top=ttk.Frame(right,style="Panel.TFrame",padding=(px(16),px(14),px(16),px(8)));top.pack(fill="x")
-        ttk.Label(top,text="Challenge settings",style="Panel.TLabel",font=(font[0],16,"bold")).pack(anchor="w")
-        self.selected_title=ttk.Label(top,textvariable=self.variant,style="Muted.TLabel",wraplength=px(480));self.selected_title.pack(anchor="w",pady=(px(4),0))
-        canvas=tk.Canvas(right,bg="#ffffff",highlightthickness=0,borderwidth=0)
-        scrollbar=ttk.Scrollbar(right,command=canvas.yview);canvas.configure(yscrollcommand=scrollbar.set)
-        scrollframe=ttk.Frame(right,style="Panel.TFrame");scrollframe.pack(fill="both",expand=True)
-        canvas.pack(in_=scrollframe,side="left",fill="both",expand=True);scrollbar.pack(in_=scrollframe,side="right",fill="y")
-        form=ttk.Frame(canvas,style="Panel.TFrame",padding=(px(16),px(4),px(16),px(10)))
-        window=canvas.create_window((0,0),window=form,anchor="nw")
-        form.bind("<Configure>",lambda event:canvas.configure(scrollregion=canvas.bbox("all")))
-        def resize(event):
-            canvas.itemconfigure(window,width=event.width);self.selected_title.configure(wraplength=max(px(120),event.width-px(30)))
-        canvas.bind("<Configure>",resize)
-        def wheel(event):
-            w=event.widget
-            while w is not None:
-                if w==form or w==canvas:
-                    canvas.yview_scroll(-int(event.delta/120),"units");return
-                w=getattr(w,"master",None)
-        root.bind("<MouseWheel>",wheel,add="+")
-        form.columnconfigure(0,weight=1,uniform="field");form.columnconfigure(1,weight=1,uniform="field")
-        def label(text,row,col=0,span=1):
-            ttk.Label(form,text=text,style="Panel.TLabel",font=(font[0],11,"bold")).grid(row=row,column=col,columnspan=span,sticky="w",pady=(px(8),px(4)))
-        def entry(var,row,col=0,span=1):
-            w=ttk.Entry(form,textvariable=var)
-            w.grid(row=row,column=col,columnspan=span,sticky="ew",padx=(0,px(8)),pady=(0,px(4)));return w
-        label("Difficulty",0);label("Format",0,1)
-        ttk.Combobox(form,textvariable=self.difficulty,values=list(DIFFICULTIES),state="readonly").grid(row=1,column=0,sticky="ew",padx=(0,px(8)))
-        ttk.Combobox(form,textvariable=self.fmt,values=["pcap","pcapng"],state="readonly").grid(row=1,column=1,sticky="ew",padx=(0,px(8)))
-        label("Main flag (required)",2,span=2);entry(self.flag,3,span=2)
-        label("Optional decoy flag",4,span=2);entry(self.decoy,5,span=2)
-        label("Reproducible seed",6,span=2)
-        seedframe=ttk.Frame(form,style="Panel.TFrame");seedframe.grid(row=7,column=0,columnspan=2,sticky="ew",padx=(0,px(8)))
-        ttk.Entry(seedframe,textvariable=self.seed).pack(side="left",fill="x",expand=True)
-        ttk.Button(seedframe,text="Randomize",command=lambda:self.seed.set(str(secrets.randbelow(2**63)))).pack(side="right",padx=(px(6),0))
-        label("Background traffic",8,span=2)
-        ttk.Combobox(form,textvariable=self.noise_profile,values=NOISE_PROFILES,state="readonly").grid(row=9,column=0,columnspan=2,sticky="ew",padx=(0,px(8)))
-        label("Extra flows (0–1500)",10);label("Batch (1–20)",10,1)
-        entry(self.noise,11);entry(self.count,11,1)
-        label("Base noise override (optional)",12,span=2);entry(self.noise_override,13,span=2)
-        ttk.Label(form,text="Blank uses the difficulty preset; 0 disables base flows.",style="Muted.TLabel",wraplength=px(360)).grid(row=14,column=0,columnspan=2,sticky="w")
-        label("TCP stream segmentation",15,span=2)
-        ttk.Combobox(form,textvariable=self.segment_mode,values=list(SEGMENTS),state="readonly").grid(row=16,column=0,columnspan=2,sticky="ew",padx=(0,px(8)))
-        label("Output directory",17,span=2)
-        destframe=ttk.Frame(form,style="Panel.TFrame");destframe.grid(row=18,column=0,columnspan=2,sticky="ew",padx=(0,px(8)))
-        ttk.Entry(destframe,textvariable=self.destination).pack(side="left",fill="x",expand=True)
-        ttk.Button(destframe,text="Browse",command=self.browse).pack(side="right",padx=(px(6),0))
-        ttk.Checkbutton(form,text="Create organizer answer sheets",variable=self.key).grid(row=19,column=0,columnspan=2,sticky="w",pady=(px(12),px(5)))
-        action=ttk.Frame(right,style="Panel.TFrame",padding=(px(16),px(8),px(16),px(12)));action.pack(fill="x")
-        ttk.Label(action,textvariable=self.preview_text,style="Panel.TLabel",font=(font[0],11,"bold"),wraplength=px(470)).pack(anchor="w",pady=(0,px(6)))
-        self.generate_button=ttk.Button(action,text="Generate capture",style="Primary.TButton",command=self.run)
-        self.generate_button.pack(fill="x")
-        ttk.Label(action,text="Share only the public folder.",style="Muted.TLabel").pack(anchor="w",pady=(px(6),0))
+        top=ttk.Frame(right,style="Panel.TFrame",padding=(px(10),px(8)));top.pack(fill="x")
+        ttk.Label(top,text="Challenge settings",style="Panel.TLabel",font=(font[0],15,"bold")).pack(anchor="w")
+        self.selected_title=ttk.Label(top,textvariable=self.variant,style="Muted.TLabel",wraplength=px(390));self.selected_title.pack(anchor="w")
+        top.bind("<Configure>",lambda event:self.selected_title.configure(wraplength=max(px(100),event.width-px(20))))
+        tabs=ttk.Notebook(right);tabs.pack(fill="both",expand=True,padx=px(6),pady=(0,px(6)))
+        style.configure("TNotebook.Tab",padding=(px(10),px(5)))
+        style.map("TNotebook.Tab",background=[("selected","#ffffff")],foreground=[("selected","#171717")])
+        self.tabs=tabs
+        core=ttk.Frame(tabs,style="Panel.TFrame",padding=px(8));tabs.add(core,text="Flags & traffic")
+        advanced=ttk.Frame(tabs,style="Panel.TFrame",padding=px(8));tabs.add(advanced,text="Advanced & output")
+        self.core=core;self.advanced=advanced
+        for frame in (core,advanced):frame.columnconfigure(1,weight=1)
+        def field(frame,text,row,var,values=None):
+            ttk.Label(frame,text=text,style="Panel.TLabel",font=(font[0],10,"bold")).grid(row=row,column=0,sticky="w",padx=(0,px(9)),pady=px(3))
+            w=ttk.Entry(frame,textvariable=var) if values is None else ttk.Combobox(frame,textvariable=var,values=values,state="readonly")
+            w.grid(row=row,column=1,sticky="ew",pady=px(3));return w
+        self.flag_entry=field(core,"Main flag *",0,self.flag)
+        self.decoy_entry=field(core,"Decoy flag (optional)",1,self.decoy)
+        self.difficulty_field=field(core,"Difficulty",2,self.difficulty,list(DIFFICULTIES))
+        self.format_field=field(core,"Capture format",3,self.fmt,["pcap","pcapng"])
+        self.profile_field=field(core,"Background traffic",4,self.noise_profile,NOISE_PROFILES)
+        self.noise_entry=field(core,"Extra flows (0–1500)",5,self.noise)
+        self.noise_summary=tk.StringVar()
+        ttk.Label(core,textvariable=self.noise_summary,style="Muted.TLabel",justify="left").grid(row=6,column=0,columnspan=2,sticky="ew",pady=(px(4),0))
+        def update_noise(*_):
+            try:
+                base=int(self.noise_override.get()) if self.noise_override.get().strip() else DIFFICULTIES[self.difficulty.get()]
+                extra=int(self.noise.get())
+                if not 0<=base<=MAX_EXTRA_NOISE or not 0<=extra<=MAX_EXTRA_NOISE:raise ValueError
+                value=f"Background flows: {base+extra:,} ({base:,} base + {extra:,} extra)" if self.noise_profile.get()!="None" else "Background flows: 0 (profile disabled)"
+            except (ValueError,KeyError):value="Enter valid noise settings."
+            self.noise_summary.set(value)
+        for var in (self.noise,self.noise_override,self.noise_profile,self.difficulty):var.trace_add("write",update_noise)
+        update_noise()
+        self.seed_entry=field(advanced,"Seed",0,self.seed)
+        ttk.Button(advanced,text="Randomize seed",command=lambda:self.seed.set(str(secrets.randbelow(2**63)))).grid(row=1,column=1,sticky="e",pady=(0,px(2)))
+        self.count_entry=field(advanced,"Batch (1–20)",2,self.count)
+        self.override_entry=field(advanced,"Base noise override",3,self.noise_override)
+        self.segment_field=field(advanced,"TCP segmentation",4,self.segment_mode,list(SEGMENTS))
+        ttk.Label(advanced,text="Output directory",style="Panel.TLabel",font=(font[0],10,"bold")).grid(row=5,column=0,sticky="w",padx=(0,px(8)))
+        destframe=ttk.Frame(advanced,style="Panel.TFrame");destframe.grid(row=5,column=1,sticky="ew",pady=px(3))
+        self.dest_entry=ttk.Entry(destframe,textvariable=self.destination);self.dest_entry.pack(side="left",fill="x",expand=True)
+        ttk.Button(destframe,text="Browse",command=self.browse).pack(side="right",padx=(px(4),0))
+        self.key_check=ttk.Checkbutton(advanced,text="Create organizer answer sheets",variable=self.key);self.key_check.grid(row=6,column=0,columnspan=2,sticky="w",pady=px(3))
+        ttk.Label(advanced,text="Blank base override uses difficulty preset.",style="Muted.TLabel").grid(row=7,column=0,columnspan=2,sticky="w")
         for var in (self.variant,self.difficulty,self.fmt,self.flag,self.decoy,self.seed,self.noise,self.count,self.noise_profile,self.noise_override,self.segment_mode):
             var.trace_add("write",self.schedule_preview)
         root.protocol("WM_DELETE_WINDOW",self.close)
@@ -318,20 +317,66 @@ def main():
     enable_high_dpi()
     root=tk.Tk();app=Application(root)
     if sys.argv[1:]==["--gui-self-test"]:
-        root.update_idletasks()
+        root.update()
+        def visible(widget):
+            assert widget.winfo_viewable(), str(widget)
+            x,y=widget.winfo_rootx(),widget.winfo_rooty()
+            right,bottom=x+widget.winfo_width(),y+widget.winfo_height()
+            parent=widget.master
+            while parent is not None:
+                px,py=parent.winfo_rootx(),parent.winfo_rooty()
+                assert x>=px-1 and y>=py-1, str(widget)
+                assert right<=px+parent.winfo_width()+1 and bottom<=py+parent.winfo_height()+1, str(widget)
+                parent=parent.master
+        for geometry in (root.geometry(), f"{root.minsize()[0]}x{root.minsize()[1]}"):
+            root.geometry(geometry);root.update()
+            app.tabs.select(app.core);root.update()
+            for widget in (app.flag_entry,app.decoy_entry,app.difficulty_field,app.format_field,app.profile_field,app.noise_entry,app.preview_label,app.generate_button,app.open_button):
+                visible(widget)
+            app.tabs.select(app.advanced);root.update()
+            for widget in (app.seed_entry,app.count_entry,app.override_entry,app.segment_field,app.dest_entry,app.key_check,app.preview_label,app.generate_button):
+                visible(widget)
+        app.tabs.select(app.core)
         assert len(app.visible)==len(CATALOG)
-        app.category.set("HTTP");root.update_idletasks()
+        app.category.set("HTTP");root.update()
         assert app.visible and all(v.startswith("HTTP ") for v in app.visible)
-        app.noise_profile.set("Mixed office");app.noise_override.set("4");app.flag.set("WSI{test}")
-        args,count,_=app.settings(preview=True)
-        size,packets=preview_batch(*args,count)
-        assert size>0 and packets>0
-        deadline=time.monotonic()+10
-        while time.monotonic()<deadline:
-            root.update()
-            if app.preview_text.get().startswith("Capture size:"):break
-            time.sleep(0.04)
-        assert f"{size_text(size)} · {packets:,} packets" in app.preview_text.get()
+        app.variant.set("HTTP response body");app.difficulty.set("Easy");app.seed.set("42")
+        app.noise_profile.set("Mixed office");app.noise_override.set("0")
+        def check_preview():
+            args,count,placeholder=app.settings(preview=True)
+            size,packets=preview_batch(*args,count)
+            deadline=time.monotonic()+10
+            expected=f"{size_text(size)} · {packets:,} packets · {count} file(s)"
+            while time.monotonic()<deadline:
+                root.update()
+                if expected in app.preview_text.get() and app.preview_text.get().startswith("Estimate" if placeholder else "Capture size:"):break
+                time.sleep(0.04)
+            assert expected in app.preview_text.get(), app.preview_text.get()
+            return size,packets
+        check_preview()
+        app.flag.set("WSI{test}");base_size,base_packets=check_preview()
+        app.flag.set("WSI{a_longer_test_flag}");assert check_preview()[0]>base_size
+        app.decoy.set("WSI{draft}");assert check_preview()[0]>base_size
+        app.noise.set("12");size,packets=check_preview();assert packets>base_packets
+        assert "12 (0 base + 12 extra)" in app.noise_summary.get()
+        app.count.set("2");size,packets=check_preview()
+        with tempfile.TemporaryDirectory() as folder:
+            app.destination.set(folder)
+            errors=[]
+            original_info,original_error=messagebox.showinfo,messagebox.showerror
+            messagebox.showinfo=lambda *_args,**_kw:None
+            messagebox.showerror=lambda *args,**_kw:errors.append(args)
+            try:
+                app.generate_button.invoke()
+                deadline=time.monotonic()+15
+                while app.last_output is None and not errors and time.monotonic()<deadline:
+                    root.update();time.sleep(0.04)
+                assert not errors,errors
+                assert app.last_output is not None
+                assert sum(p.stat().st_size for p in (app.last_output/"public").glob("*.pcapng"))==size
+                assert len(list((app.last_output/"organizer").glob("*.json")))==2
+            finally:
+                messagebox.showinfo,messagebox.showerror=original_info,original_error
         app.close();return
     root.mainloop()
 
