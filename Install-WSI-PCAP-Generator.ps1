@@ -2,8 +2,8 @@ param([switch]$BuildFromSource)
 $ErrorActionPreference = 'Stop'
 
 $repository = 'https://github.com/Maloyroyorko/PCAP-Generator-For-CTF'
-$version = '1.2.0'
-$commit = 'e850f0fe524c8fd4301608bceed2f21a00a01056'
+$version = '1.3.0'
+$commit = '3c7808857966f3d0405a968dff42c18f6c3ad380'
 $setupName = "WSI-PCAP-Generator-Setup-v$version.exe"
 $folder = Join-Path ([System.IO.Path]::GetTempPath()) ("WSI-PCAP-" + [guid]::NewGuid().ToString('N'))
 
