@@ -28,7 +28,7 @@ jobs:
           $gui = Start-Process -FilePath (Resolve-Path 'dist/WSI-PCAP-Generator.exe') -ArgumentList '--gui-self-test' -Wait -PassThru
           if ($gui.ExitCode -ne 0) { throw "GUI initialization test failed" }
           $target = Join-Path $env:RUNNER_TEMP 'WSI Test Install'
-          $setup = Start-Process -FilePath (Resolve-Path 'release/WSI-PCAP-Generator-Setup-v1.2.0.exe') -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$target`"" -Wait -PassThru
+          $setup = Start-Process -FilePath (Resolve-Path 'release/WSI-PCAP-Generator-Setup-v1.3.0.exe') -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$target`"" -Wait -PassThru
           if ($setup.ExitCode -ne 0) { throw "Installer failed" }
           $installed = Join-Path $target 'WSI-PCAP-Generator.exe'
           if (-not (Test-Path -LiteralPath $installed)) { throw "Installed EXE missing" }
@@ -60,8 +60,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          if gh release view v1.2.0 >/dev/null 2>&1; then
-            echo "Release v1.2.0 already exists; leaving existing release unchanged."
+          if gh release view v1.3.0 >/dev/null 2>&1; then
+            echo "Release v1.3.0 already exists; leaving existing release unchanged."
           else
-            gh release create v1.2.0 --target "${{ github.sha }}" --title "WSI PCAP CTF Generator v1.2.0" --notes "63 offline synthetic challenge templates, PCAP/PCAPNG output, Windows installer, and portable EXE. Unsigned binaries." artifacts/release/WSI-PCAP-Generator-Setup-v1.2.0.exe artifacts/dist/WSI-PCAP-Generator.exe artifacts/release/SHA256SUMS.txt
+            gh release create v1.3.0 --target "${{ github.sha }}" --title "WSI PCAP CTF Generator v1.3.0" --notes "80 offline synthetic challenge templates; configurable noise profiles and live output preview, PCAP/PCAPNG output, Windows installer, and portable EXE. Unsigned binaries." artifacts/release/WSI-PCAP-Generator-Setup-v1.3.0.exe artifacts/dist/WSI-PCAP-Generator.exe artifacts/release/SHA256SUMS.txt
           fi

@@ -1,0 +1,18 @@
+{
+  "variant": "FTP help response",
+  "difficulty": "Advanced",
+  "format": "pcap",
+  "seed": 20261231,
+  "main_flag": "WSI{sample_flag}",
+  "decoy_flag": "WSI{draft_clue}",
+  "hint": "Inspect the fictional FTP help text.",
+  "packet_count": 88,
+  "evidence_packet_start": 57,
+  "evidence_packet_end": 57,
+  "synthetic": true,
+  "noise_profile": "Mixed office",
+  "background_flows": 18,
+  "segment_mode": "Preset",
+  "noise_override": 15,
+  "extra_noise": 3
+}

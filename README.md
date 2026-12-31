@@ -6,14 +6,14 @@
 
 **A standalone Windows tool for creating offline PCAP and PCAPNG challenges.**
 
-![Version](https://img.shields.io/badge/version-1.2.0-black)
+![Version](https://img.shields.io/badge/version-1.3.0-black)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-black)
-![Challenge%20types](https://img.shields.io/badge/challenges-63-black)
+![Challenge%20types](https://img.shields.io/badge/challenges-80-black)
 ![Formats](https://img.shields.io/badge/formats-PCAP%20%7C%20PCAPNG-black)
 
 **Developed by Maloy Roy Orko | [Web Security Insights](https://www.websecurityinsights.my.id/)**
 
-[![Download Windows installer](https://img.shields.io/badge/Download-Windows%20Installer-black?logo=windows)](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/releases/download/v1.2.0/WSI-PCAP-Generator-Setup-v1.2.0.exe) [![Download portable EXE](https://img.shields.io/badge/Download-Portable%20EXE-black)](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/releases/download/v1.2.0/WSI-PCAP-Generator.exe) [![Installer script](https://img.shields.io/badge/Download-Installer%20Script-black?logo=powershell)](https://raw.githubusercontent.com/Maloyroyorko/PCAP-Generator-For-CTF/main/Install-WSI-PCAP-Generator.ps1)
+[![Windows EXE releases](https://img.shields.io/badge/Windows-EXE%20Releases-black?logo=windows)](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/releases) [![Installer script](https://img.shields.io/badge/Download-Installer%20Script-black?logo=powershell)](https://raw.githubusercontent.com/Maloyroyorko/PCAP-Generator-For-CTF/main/Install-WSI-PCAP-Generator.ps1)
 
 [Windows build status](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/actions) · [Source code](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/archive/refs/heads/main.zip) · [Report an issue](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/issues)
 
@@ -39,11 +39,11 @@ If Windows blocks the downloaded script, review the file before running it. The 
 
 ### Windows EXE (release assets)
 
-Download the Windows installer or the portable application in the [Releases](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/releases) section. Version 1.2.0 has passed the automated Windows build and installation checks.
+Download the Windows installer or the portable application in the [Releases](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/releases) section. Version 1.3.0 is published after the automated Windows build and installation checks succeed.
 
 | File | Purpose |
 |---|---|
-| `WSI-PCAP-Generator-Setup-v1.2.0.exe` | Installation wizard with custom installation location, Start menu entry, optional desktop shortcut, and uninstaller |
+| `WSI-PCAP-Generator-Setup-v1.3.0.exe` | Installation wizard with custom installation location, Start menu entry, optional desktop shortcut, and uninstaller |
 | `WSI-PCAP-Generator.exe` | Portable application; no installation required |
 | `SHA256SUMS.txt` | SHA-256 checksums for both executables |
 
@@ -56,11 +56,12 @@ The Windows x64 build is unsigned. Verify the downloaded checksums before runnin
 
 ## Features
 
-- 63 searchable challenge variants covering 19 application/protocol categories.
-- Easy, Medium, Hard and Expert complexity presets.
+- 80 searchable challenge variants covering 20 application/protocol categories.
+- Beginner, Easy, Medium, Hard, Advanced, Expert and Extreme complexity presets.
 - PCAP and PCAPNG capture formats with deterministic seeded generation.
 - Main flag and an optional distinct decoy flag.
-- Adjustable background traffic and batch generation.
+- Six background traffic profiles, adjustable base noise and extra noise, configurable stream segmentation and batch generation.
+- Live capture size, packet count and batch file count calculated from the selected settings.
 - Separate organizer-only JSON answer sheets containing evidence frame ranges.
 - High-contrast black-and-white desktop interface with Windows DPI awareness, larger typography, protocol filters, scrollable settings and an output-folder shortcut.
 - Offline runtime, no capture interface or packet transmission required.
@@ -79,10 +80,10 @@ python app.py
 
 ## Create a challenge
 1. Filter by protocol or search the catalogue, then select a variant.
-2. Choose Easy, Medium, Hard or Expert, and PCAP or PCAPNG.
+2. Choose Beginner, Easy, Medium, Hard, Advanced, Expert or Extreme, and PCAP or PCAPNG.
 3. Enter the main flag (for example, `WSI{training_example}`).
 4. Optionally specify a static decoy flag distinct from the main flag.
-5. Set the seed (or randomize it), extra background flows and batch count.
+5. Set the seed, background profile, optional base-noise override, extra flows, TCP segmentation and batch count. The live preview reports exact capture bytes for valid settings; when the flag is blank it is an estimate using a sample flag.
 6. Select an existing output directory. The app creates a unique subfolder and never intentionally overwrites earlier challenge sets.
 7. Generate. Share only files from the `public` folder. If enabled, the `organizer` folder contains JSON answer sheets, including the main flag, decoy, seed, hint and one-based evidence frame ranges. Keep it private.
 
@@ -154,16 +155,48 @@ Batch generation uses the same variant, level and flags with sequential seeds. S
 | Gopher training document | Read the fictional text document. |
 | Finger training response | Read the fictional directory entry. |
 | NNTP training article | Read the fictional news article. |
+| HTTP formatted JSON document | Read the formatted JSON training record. |
+| HTTP TOML document | Read the quoted value in the TOML document. |
+| HTTP INI document | Read the training value in the configuration section. |
+| HTTP BZIP2 attachment | Decompress the ordinary BZIP2 text attachment. |
+| HTTP XZ attachment | Decompress the ordinary XZ text attachment. |
+| HTTP TAR attachment | Open the archive and read training.txt. |
+| HTTP SVG document | Read the text value in the SVG image. |
+| HTTP JSON gzip response | Decompress and parse the JSON response. |
+| HTTP log document | Inspect the fictional application log. |
+| TCP formatted JSON response | Read the formatted JSON document in the stream. |
+| TCP INI document | Read the training configuration section. |
+| TCP little-endian document | Read the little-endian length-prefixed text. |
+| UDP nested JSON record | Read the nested telemetry value. |
+| UDP Base64 document | Decode the Base64 telemetry document. |
+| UDP hexadecimal document | Decode the hexadecimal telemetry document. |
+| FTP help response | Inspect the fictional FTP help text. |
+| SMTP MIME text attachment | Read the attached fictional text document. |
 
-## Difficulty model
-| Level | Background request/response flows | Stream behavior |
-|---|---:|---|
-| Easy | 3 | Straightforward |
-| Medium | 18 | More surrounding traffic |
-| Hard | 65 | More surrounding traffic |
-| Expert | 150 | More traffic plus segmented supported TCP messages |
+## Difficulty and traffic settings
 
-The explicit TCP segmented challenge always segments its response. Extra noise adds up to 500 additional synthetic request/response flows. These are configured difficulty labels, not empirically validated solve times. The current catalogue does not simulate every protocol, every real-world incident, arbitrary malware traffic, or all possible CTF formats.
+| Level | Default background flows | TCP segmentation preset |
+|---|---:|---:|
+| Beginner | 0 | Full message |
+| Easy | 3 | Full message |
+| Medium | 18 | Full message |
+| Hard | 65 | Full message |
+| Advanced | 100 | 64-byte segments |
+| Expert | 150 | 13-byte segments |
+| Extreme | 300 | 8-byte segments |
+
+| Background profile | Fictional traffic |
+|---|---|
+| Telemetry | UDP status records and acknowledgements |
+| Mixed office | HTTP, DNS, ICMP, telemetry, Syslog |
+| Web browsing | HTTP documents and DNS queries |
+| Service monitoring | HTTP health, ping, telemetry, Syslog |
+| DNS and ping | DNS A records and ICMP echo |
+| None | No background flows; overrides and extra flows are ignored |
+
+Set a base noise override from 0 to 1,500 and add 0–1,500 extra flows. Select preset or full-message, 128-, 64-, 32- or 16-byte stream segmentation. The optional decoy remains an ordinary fictional draft clue. No traffic is transmitted; all addresses and domains are fictional. The complexity presets are not measured solve-time ratings.
+
+The live preview calculates actual serialized capture bytes and packet count for the entire batch in a background worker. A placeholder flag is used only for estimates when the main flag is blank. Organizer answer-sheet bytes and filesystem allocation overhead are excluded.
 
 ## Architecture
 ```text
@@ -187,7 +220,7 @@ All IP addresses are in the documentation network 192.0.2.0/24. Domains use fict
 python -m unittest discover -s tests -v
 ```
 
-Tests cover all 504 variant/difficulty/format combinations, packet/block lengths, Ethernet/IP framing, IPv4/TCP/ICMP checksums, flag retrieval, decoys, deterministic output, input limits and equivalent packet contents across PCAP and PCAPNG. The Windows workflow checks portable and installed executable startup, GUI initialization and protocol filtering, a custom-location silent installation and uninstallation. Independent Wireshark interoperability and interactive GUI checks are separate from the regression suite.
+Tests cover all 1,120 variant/difficulty/format combinations, packet/block lengths, Ethernet/IP framing, IPv4/TCP/ICMP checksums, flag retrieval, decoys, deterministic output, input limits and equivalent packet contents across PCAP and PCAPNG. The Windows workflow checks portable and installed executable startup, GUI initialization and protocol filtering, a custom-location silent installation and uninstallation. The regression suite also checks all traffic profiles and segment settings and compares the preview to actual saved capture bytes. Independent Wireshark interoperability and interactive GUI checks are separate from the regression suite.
 
 ## Author
 **Maloy Roy Orko** — [Web Security Insights](https://www.websecurityinsights.my.id/) · [GitHub](https://github.com/Maloyroyorko)

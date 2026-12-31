@@ -5,11 +5,14 @@ from pathlib import Path
 import secrets
 import sys
 import tempfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
-from generator import CATALOG, DIFFICULTIES, generate
+from generator import CATALOG, DIFFICULTIES, NOISE_PROFILES, SEGMENTS, MAX_EXTRA_NOISE, generate, preview_batch
 
-VERSION="1.2.0"
+VERSION="1.3.0"
 
 def asset(name):
     return Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) / name
@@ -54,6 +57,21 @@ def configure_scaling(root):
 
 def category(name):return name.split(" ",1)[0]
 
+def size_text(n):
+    if n<1024:return f"{n:,} B"
+    if n<1024*1024:return f"{n/1024:,.2f} KiB"
+    return f"{n/(1024*1024):,.2f} MiB"
+
+def write_batch(parent,args,count,include_keys):
+    results=[generate(*args[:5],args[5]+i,*args[6:]) for i in range(count)]
+    target=unique_folder(parent);public=target/"public";public.mkdir()
+    if include_keys:organizer=target/"organizer";organizer.mkdir()
+    for i,(capture,key) in enumerate(results,1):
+        name=f"challenge-{i:02d}"
+        (public/f"{name}.{args[2]}").write_bytes(capture)
+        if include_keys:(organizer/f"{name}.json").write_text(json.dumps(key,indent=2,ensure_ascii=False),encoding="utf-8")
+    return target,sum(len(x[0]) for x in results)
+
 class Application:
     def __init__(self,root):
         self.root=root
@@ -90,6 +108,12 @@ class Application:
         self.difficulty=tk.StringVar(value="Medium");self.fmt=tk.StringVar(value="pcapng")
         self.flag=tk.StringVar(value="");self.decoy=tk.StringVar(value="");self.seed=tk.StringVar(value=str(secrets.randbelow(2**63)))
         self.noise=tk.StringVar(value="0");self.count=tk.StringVar(value="1")
+        self.noise_profile=tk.StringVar(value="Mixed office");self.segment_mode=tk.StringVar(value="Preset")
+        self.noise_override=tk.StringVar(value="")
+        self.preview_text=tk.StringVar(value="Calculating capture size…")
+        self.preview_pool=ThreadPoolExecutor(max_workers=1)
+        self.preview_timer=None;self.preview_cancel=None;self.preview_future=None;self.preview_id=0
+        self.build_future=None;self.build_pool=ThreadPoolExecutor(max_workers=1)
         self.destination=tk.StringVar(value=str(Path.home()/"Documents"))
         if not Path(self.destination.get()).is_dir():self.destination.set(str(Path.home()))
         self.key=tk.BooleanVar(value=True);self.status=tk.StringVar(value="Ready · Offline")
@@ -162,16 +186,28 @@ class Application:
         seedframe=ttk.Frame(form,style="Panel.TFrame");seedframe.grid(row=7,column=0,columnspan=2,sticky="ew",padx=(0,px(8)))
         ttk.Entry(seedframe,textvariable=self.seed).pack(side="left",fill="x",expand=True)
         ttk.Button(seedframe,text="Randomize",command=lambda:self.seed.set(str(secrets.randbelow(2**63)))).pack(side="right",padx=(px(6),0))
-        label("Noise flows (0–500)",8);label("Batch (1–20)",8,1)
-        entry(self.noise,9);entry(self.count,9,1)
-        label("Output directory",10,span=2)
-        destframe=ttk.Frame(form,style="Panel.TFrame");destframe.grid(row=11,column=0,columnspan=2,sticky="ew",padx=(0,px(8)))
+        label("Background traffic",8,span=2)
+        ttk.Combobox(form,textvariable=self.noise_profile,values=NOISE_PROFILES,state="readonly").grid(row=9,column=0,columnspan=2,sticky="ew",padx=(0,px(8)))
+        label("Extra flows (0–1500)",10);label("Batch (1–20)",10,1)
+        entry(self.noise,11);entry(self.count,11,1)
+        label("Base noise override (optional)",12,span=2);entry(self.noise_override,13,span=2)
+        ttk.Label(form,text="Blank uses the difficulty preset; 0 disables base flows.",style="Muted.TLabel",wraplength=px(360)).grid(row=14,column=0,columnspan=2,sticky="w")
+        label("TCP stream segmentation",15,span=2)
+        ttk.Combobox(form,textvariable=self.segment_mode,values=list(SEGMENTS),state="readonly").grid(row=16,column=0,columnspan=2,sticky="ew",padx=(0,px(8)))
+        label("Output directory",17,span=2)
+        destframe=ttk.Frame(form,style="Panel.TFrame");destframe.grid(row=18,column=0,columnspan=2,sticky="ew",padx=(0,px(8)))
         ttk.Entry(destframe,textvariable=self.destination).pack(side="left",fill="x",expand=True)
         ttk.Button(destframe,text="Browse",command=self.browse).pack(side="right",padx=(px(6),0))
-        ttk.Checkbutton(form,text="Create organizer answer sheets",variable=self.key).grid(row=12,column=0,columnspan=2,sticky="w",pady=(px(12),px(5)))
+        ttk.Checkbutton(form,text="Create organizer answer sheets",variable=self.key).grid(row=19,column=0,columnspan=2,sticky="w",pady=(px(12),px(5)))
         action=ttk.Frame(right,style="Panel.TFrame",padding=(px(16),px(8),px(16),px(12)));action.pack(fill="x")
-        ttk.Button(action,text="Generate capture",style="Primary.TButton",command=self.run).pack(fill="x")
+        ttk.Label(action,textvariable=self.preview_text,style="Panel.TLabel",font=(font[0],11,"bold"),wraplength=px(470)).pack(anchor="w",pady=(0,px(6)))
+        self.generate_button=ttk.Button(action,text="Generate capture",style="Primary.TButton",command=self.run)
+        self.generate_button.pack(fill="x")
         ttk.Label(action,text="Share only the public folder.",style="Muted.TLabel").pack(anchor="w",pady=(px(6),0))
+        for var in (self.variant,self.difficulty,self.fmt,self.flag,self.decoy,self.seed,self.noise,self.count,self.noise_profile,self.noise_override,self.segment_mode):
+            var.trace_add("write",self.schedule_preview)
+        root.protocol("WM_DELETE_WINDOW",self.close)
+        self.schedule_preview()
 
     def filter(self):
         q=self.query.get().casefold().strip();group=self.category.get()
@@ -198,24 +234,85 @@ class Application:
             if sys.platform=="win32":os.startfile(str(self.last_output))
             else:messagebox.showinfo("Output",str(self.last_output))
 
+    def settings(self,preview=False):
+        count=int(self.count.get());seed=int(self.seed.get());noise=int(self.noise.get())
+        if not 1<=count<=20:raise ValueError("Batch size must be 1–20")
+        if not 0<=seed<2**63 or seed+count-1>=2**63:raise ValueError("Seed is out of range")
+        if not 0<=noise<=MAX_EXTRA_NOISE:raise ValueError("Extra flows are out of range")
+        override=int(self.noise_override.get()) if self.noise_override.get().strip() else None
+        if override is not None and not 0<=override<=MAX_EXTRA_NOISE:raise ValueError("Base noise override is out of range")
+        flag=self.flag.get();placeholder=preview and not flag.strip()
+        if placeholder:flag="WSI{preview_example}"
+        if placeholder and self.decoy.get()==flag:flag="WSI{preview_placeholder}"
+        args=(self.variant.get(),self.difficulty.get(),self.fmt.get(),flag,self.decoy.get(),seed,noise,self.noise_profile.get(),self.segment_mode.get(),override)
+        return args,count,placeholder
+
+    def schedule_preview(self,*_):
+        self.preview_id+=1
+        if self.preview_cancel:self.preview_cancel.set()
+        if self.preview_timer:self.root.after_cancel(self.preview_timer)
+        self.preview_text.set("Calculating capture size…")
+        current=self.preview_id
+        self.preview_timer=self.root.after(300,lambda:self.start_preview(current))
+
+    def start_preview(self,current):
+        self.preview_timer=None
+        if current!=self.preview_id:return
+        try:args,count,placeholder=self.settings(preview=True)
+        except ValueError:
+            self.preview_text.set("Preview unavailable · check settings");return
+        cancel=threading.Event();self.preview_cancel=cancel
+        future=self.preview_pool.submit(preview_batch,*args,count,cancel)
+        self.preview_future=future
+        def poll():
+            if current!=self.preview_id:return
+            if not future.done():self.root.after(120,poll);return
+            try:
+                result=future.result()
+                if result is None:return
+                total,packets=result
+                label="Estimate (sample flag)" if placeholder else "Capture size"
+                self.preview_text.set(f"{label}: {size_text(total)} · {packets:,} packets · {count} file(s)")
+            except (ValueError,OSError):
+                self.preview_text.set("Preview unavailable · check settings")
+            except Exception:
+                self.preview_text.set("Preview unavailable")
+        self.root.after(120,poll)
+
     def run(self):
+        if self.build_future is not None and not self.build_future.done():return
         try:
             parent=Path(self.destination.get()).expanduser()
             if not parent.is_dir():raise ValueError("Choose an existing output directory")
-            count=int(self.count.get());seed=int(self.seed.get());noise=int(self.noise.get())
-            if not 1<=count<=20:raise ValueError("Batch size must be 1–20")
-            if seed+count-1>=2**63:raise ValueError("Seed plus batch size exceeds range")
-            results=[generate(self.variant.get(),self.difficulty.get(),self.fmt.get(),self.flag.get(),self.decoy.get(),seed+i,noise) for i in range(count)]
-            target=unique_folder(parent);public=target/"public";public.mkdir()
-            if self.key.get():organizer=target/"organizer";organizer.mkdir()
-            for i,(capture,key) in enumerate(results,1):
-                name=f"challenge-{i:02d}";(public/f"{name}.{self.fmt.get()}").write_bytes(capture)
-                if self.key.get():(organizer/f"{name}.json").write_text(json.dumps(key,indent=2,ensure_ascii=False),encoding="utf-8")
-            self.status.set(f"Created {count} capture(s) · {target.name}")
-            self.last_output=target;self.open_button.configure(state="normal")
-            messagebox.showinfo("Generation complete",f"Saved {count} capture(s) to:\n{public}\n\nOnly distribute the public folder.")
+            args,count,_=self.settings()
+            if not args[3].strip():raise ValueError("Enter the main flag")
         except (ValueError,OSError) as ex:
-            self.status.set("Generation did not complete.");messagebox.showerror("Generation error",str(ex))
+            messagebox.showerror("Generation error",str(ex));return
+        self.generate_button.configure(state="disabled")
+        self.status.set("Generating capture(s)…")
+        self.build_future=self.build_pool.submit(write_batch,parent,args,count,self.key.get())
+        def poll():
+            if not self.build_future.done():self.root.after(120,poll);return
+            self.generate_button.configure(state="normal")
+            try:
+                target,total=self.build_future.result()
+                self.status.set(f"Created {count} capture(s) · {size_text(total)}")
+                self.last_output=target;self.open_button.configure(state="normal")
+                messagebox.showinfo("Generation complete",f"Saved {count} capture(s) to:\n{target/'public'}\n\nOnly distribute the public folder.")
+            except (ValueError,OSError) as ex:
+                self.status.set("Generation did not complete.");messagebox.showerror("Generation error",str(ex))
+            except Exception:
+                self.status.set("Generation did not complete.");messagebox.showerror("Generation error","Unexpected generation error.")
+        self.root.after(120,poll)
+
+    def close(self):
+        if self.build_future is not None and not self.build_future.done():
+            messagebox.showinfo("Generation in progress","Please wait for generation to finish before closing.");return
+        if self.preview_cancel:self.preview_cancel.set()
+        if self.preview_timer:self.root.after_cancel(self.preview_timer)
+        self.preview_pool.shutdown(wait=False,cancel_futures=True)
+        self.build_pool.shutdown(wait=False,cancel_futures=True)
+        self.root.destroy()
 
 def main():
     enable_high_dpi()
@@ -225,7 +322,17 @@ def main():
         assert len(app.visible)==len(CATALOG)
         app.category.set("HTTP");root.update_idletasks()
         assert app.visible and all(v.startswith("HTTP ") for v in app.visible)
-        root.destroy();return
+        app.noise_profile.set("Mixed office");app.noise_override.set("4");app.flag.set("WSI{test}")
+        args,count,_=app.settings(preview=True)
+        size,packets=preview_batch(*args,count)
+        assert size>0 and packets>0
+        deadline=time.monotonic()+10
+        while time.monotonic()<deadline:
+            root.update()
+            if app.preview_text.get().startswith("Capture size:"):break
+            time.sleep(0.04)
+        assert f"{size_text(size)} · {packets:,} packets" in app.preview_text.get()
+        app.close();return
     root.mainloop()
 
 if __name__=="__main__":

@@ -1,0 +1,18 @@
+{
+  "variant": "HTTP TAR attachment",
+  "difficulty": "Advanced",
+  "format": "pcapng",
+  "seed": 20261231,
+  "main_flag": "WSI{sample_flag}",
+  "decoy_flag": "WSI{draft_clue}",
+  "hint": "Open the archive and read training.txt.",
+  "packet_count": 434,
+  "evidence_packet_start": 55,
+  "evidence_packet_end": 379,
+  "synthetic": true,
+  "noise_profile": "Mixed office",
+  "background_flows": 18,
+  "segment_mode": "Preset",
+  "noise_override": 15,
+  "extra_noise": 3
+}

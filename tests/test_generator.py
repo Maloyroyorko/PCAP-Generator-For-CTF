@@ -2,6 +2,9 @@ import base64
 import csv
 import io
 import gzip
+import bz2
+import lzma
+import tarfile
 import zipfile
 import zlib
 import html
@@ -9,8 +12,11 @@ import xml.etree.ElementTree as ET
 import json
 import struct
 import unittest
+import tempfile
+import threading
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
-from generator import CATALOG, DIFFICULTIES, generate
+from generator import CATALOG, DIFFICULTIES, NOISE_PROFILES, SEGMENTS, MAX_EXTRA_NOISE, generate, preview_batch
 
 def unpack_capture(blob,fmt):
     frames=[]
@@ -79,7 +85,22 @@ class Tests(unittest.TestCase):
                         self.assertIn(b"FAKE{draft}",b"".join(contents))
                         self.assertGreaterEqual(key["evidence_packet_start"],1)
                         self.assertLessEqual(key["evidence_packet_end"],len(frames))
-                        if variant=="HTTP JSON array":self.assertEqual(json.loads(p.split(b"\r\n\r\n",1)[1])[0]["value"],flag)
+                        if variant=="HTTP formatted JSON document":self.assertEqual(json.loads(p.split(b"\r\n\r\n",1)[1])["value"],flag)
+                        elif variant=="HTTP TOML document":self.assertEqual(json.loads(p.split(b"\r\n\r\n",1)[1].split(b" = ",1)[1]),flag)
+                        elif variant=="HTTP BZIP2 attachment":self.assertEqual(bz2.decompress(p.split(b"\r\n\r\n",1)[1]),f)
+                        elif variant=="HTTP XZ attachment":self.assertEqual(lzma.decompress(p.split(b"\r\n\r\n",1)[1]),f)
+                        elif variant=="HTTP TAR attachment":
+                            with tarfile.open(fileobj=io.BytesIO(p.split(b"\r\n\r\n",1)[1]),mode="r:") as archive:
+                                self.assertEqual(archive.getnames(),["training.txt"]);self.assertEqual(archive.extractfile("training.txt").read(),f)
+                        elif variant=="HTTP SVG document":self.assertEqual(ET.fromstring(p.split(b"\r\n\r\n",1)[1]).findtext("{http://www.w3.org/2000/svg}desc"),flag)
+                        elif variant=="HTTP JSON gzip response":self.assertEqual(json.loads(gzip.decompress(p.split(b"\r\n\r\n",1)[1]))["value"],flag)
+                        elif variant=="TCP formatted JSON response":self.assertEqual(json.loads(p)["value"],flag)
+                        elif variant=="TCP little-endian document":self.assertEqual(int.from_bytes(p[:4],"little"),len(f));self.assertEqual(p[4:],f)
+                        elif variant=="UDP nested JSON record":self.assertEqual(json.loads(p)["telemetry"]["value"],flag)
+                        elif variant=="UDP Base64 document":self.assertEqual(base64.b64decode(p),f)
+                        elif variant=="UDP hexadecimal document":self.assertEqual(bytes.fromhex(p.decode()),f)
+                        elif variant=="SMTP MIME text attachment":self.assertEqual(base64.b64decode(p.split(b"\r\n\r\n",1)[1].split(b"\r\n.\r\n")[0]),f)
+                        elif variant=="HTTP JSON array":self.assertEqual(json.loads(p.split(b"\r\n\r\n",1)[1])[0]["value"],flag)
                         elif variant=="HTTP JSON lines document":self.assertEqual(json.loads(p.split(b"\r\n\r\n",1)[1])["value"],flag)
                         elif variant=="HTTP JSON request":self.assertEqual(json.loads(p.split(b"\r\n\r\n",1)[1])["value"],flag)
                         elif variant in ("HTTP TSV document","TCP TSV conversation","UDP TSV records"):
@@ -168,6 +189,41 @@ class Tests(unittest.TestCase):
             elif variant=="UDP CBOR text":self.assertEqual(p[:2],bytes([0x78,len(f)]));self.assertEqual(p[2:],f)
             elif variant=="HTTP UTF-16 document":self.assertEqual(p.split(b"\r\n\r\n",1)[1].decode("utf-16"),flag)
             else:self.assertIn(f,p)
+    def test_profiles_and_exact_preview(self):
+        flag="WSI{preview_test}"
+        for profile in NOISE_PROFILES:
+            for mode in SEGMENTS:
+                with self.subTest(profile=profile,mode=mode):
+                    args=("HTTP response body","Medium","pcapng",flag,"",99,2,profile,mode,4)
+                    total,packets=preview_batch(*args,3)
+                    direct=[generate(*args[:5],args[5]+i,*args[6:]) for i in range(3)]
+                    self.assertEqual(total,sum(len(blob) for blob,_ in direct))
+                    self.assertEqual(packets,sum(key["packet_count"] for _,key in direct))
+                    for blob,key in direct:
+                        self.assertEqual(key["background_flows"],0 if profile=="None" else 6)
+                        frames=unpack_capture(blob,"pcapng")
+                        self.assertEqual(len(frames),key["packet_count"])
+                        for frame in frames:payload(frame)
+    def test_preview_matches_written_batch(self):
+        from app import write_batch
+        args=("HTTP TAR attachment","Advanced","pcapng","WSI{test}","WSI{draft}",42,15,"Mixed office","32-byte stream segments",30)
+        predicted,packets=preview_batch(*args,3)
+        with tempfile.TemporaryDirectory() as d:
+            output,actual=write_batch(Path(d),args,3,True)
+            self.assertEqual(predicted,actual)
+            self.assertEqual(predicted,sum(x.stat().st_size for x in (output/"public").glob("*.pcapng")))
+            self.assertEqual(len(list((output/"organizer").glob("*.json"))),3)
+        cancel=threading.Event();cancel.set()
+        self.assertIsNone(preview_batch(*args,3,cancel))
+    def test_profile_protocols(self):
+        blob,key=generate("UDP telemetry","Extreme","pcap","WSI{profile}",noise_profile="Mixed office",noise_override=30,seed=17)
+        frames=unpack_capture(blob,"pcap")
+        self.assertEqual(key["background_flows"],30)
+        self.assertTrue({1,6,17}.issubset({frame[23] for frame in frames}))
+        self.assertIn(b"office.example",blob)
+    def test_invalid_profiles(self):
+        for kwargs in ({"noise_profile":"invalid"},{"segment_mode":"broken"},{"noise_override":-1},{"noise_override":MAX_EXTRA_NOISE+1}):
+            with self.assertRaises(ValueError):generate("UDP telemetry","Easy","pcap","flag",**kwargs)
     def test_determinism(self):
         args=("HTTP response body","Hard","pcapng","FLAG{test}","",42)
         self.assertEqual(generate(*args),generate(*args))
@@ -180,7 +236,7 @@ class Tests(unittest.TestCase):
         counts=[generate("UDP telemetry",x,"pcap","FLAG{test}")[1]["packet_count"] for x in DIFFICULTIES]
         self.assertEqual(counts,sorted(set(counts)))
     def test_reject_invalid(self):
-        for flag,decoy,noise,seed in [("","",0,0),("abc","abc",0,0),("a\nb","",0,0),("a","",501,0),("a","",0,-1),("a"*201,"",0,0)]:
+        for flag,decoy,noise,seed in [("","",0,0),("abc","abc",0,0),("a\nb","",0,0),("a","",MAX_EXTRA_NOISE+1,0),("a","",0,-1),("a"*201,"",0,0)]:
             with self.subTest(flag=flag,decoy=decoy,noise=noise,seed=seed):
                 with self.assertRaises(ValueError):generate("UDP telemetry","Easy","pcap",flag,decoy,seed,noise)
     def test_no_decoy(self):

@@ -3,6 +3,9 @@ import base64
 import csv
 import io
 import gzip
+import bz2
+import lzma
+import tarfile
 import html
 import zipfile
 import hashlib
@@ -77,8 +80,28 @@ CATALOG = {
     "Gopher training document": "Read the fictional text document.",
     "Finger training response": "Read the fictional directory entry.",
     "NNTP training article": "Read the fictional news article.",
+    "HTTP formatted JSON document": "Read the formatted JSON training record.",
+    "HTTP TOML document": "Read the quoted value in the TOML document.",
+    "HTTP INI document": "Read the training value in the configuration section.",
+    "HTTP BZIP2 attachment": "Decompress the ordinary BZIP2 text attachment.",
+    "HTTP XZ attachment": "Decompress the ordinary XZ text attachment.",
+    "HTTP TAR attachment": "Open the archive and read training.txt.",
+    "HTTP SVG document": "Read the text value in the SVG image.",
+    "HTTP JSON gzip response": "Decompress and parse the JSON response.",
+    "HTTP log document": "Inspect the fictional application log.",
+    "TCP formatted JSON response": "Read the formatted JSON document in the stream.",
+    "TCP INI document": "Read the training configuration section.",
+    "TCP little-endian document": "Read the little-endian length-prefixed text.",
+    "UDP nested JSON record": "Read the nested telemetry value.",
+    "UDP Base64 document": "Decode the Base64 telemetry document.",
+    "UDP hexadecimal document": "Decode the hexadecimal telemetry document.",
+    "FTP help response": "Inspect the fictional FTP help text.",
+    "SMTP MIME text attachment": "Read the attached fictional text document.",
 }
-DIFFICULTIES = {"Easy": 3, "Medium": 18, "Hard": 65, "Expert": 150}
+DIFFICULTIES = {"Beginner":0,"Easy":3,"Medium":18,"Hard":65,"Advanced":100,"Expert":150,"Extreme":300}
+SEGMENTS = {"Preset":None,"Full message":0,"128-byte stream segments":128,"64-byte stream segments":64,"32-byte stream segments":32,"16-byte stream segments":16}
+NOISE_PROFILES = ("Telemetry","Mixed office","Web browsing","Service monitoring","DNS and ping","None")
+MAX_EXTRA_NOISE = 1500
 def checksum(data):
     if len(data) % 2: data += b"\x00"
     total = sum(struct.unpack("!%dH" % (len(data)//2), data))
@@ -152,7 +175,7 @@ class Builder:
         self.add(tcp(a,b,x,y,16))
         first=last=0
         for i,(reverse,data) in enumerate(messages):
-            size=chunk or max(1,len(data))
+            size=min(1460,chunk or max(1,len(data)))
             for j in range(0,len(data),size):
                 d=data[j:j+size]
                 if i==evidence and first==0: first=len(self.packets)+1
@@ -167,12 +190,46 @@ class Builder:
         self.add(tcp(b,a,y,x,17));y+=1
         self.add(tcp(a,b,x,y,16))
         return first,last
-    def noise(self,count):
-        for _ in range(count):
+    def noise(self,count,profile="Telemetry"):
+        options={
+            "Telemetry":("telemetry",),
+            "Mixed office":("http","dns","ping","telemetry","syslog"),
+            "Web browsing":("http","dns","http"),
+            "Service monitoring":("syslog","http","ping","telemetry"),
+            "DNS and ping":("dns","ping"),
+            "None":(),
+        }[profile]
+        if not options:return
+        for i in range(count):
             a=Host(self.rng.randrange(20,80),self.rng.randrange(20000,60000))
-            b=Host(100,9000)
-            self.add(udp(a,b,f"sample={self.rng.randrange(1000000):06d};status=ok;temperature={self.rng.randrange(15,30)}".encode()))
-            self.add(udp(b,a,b"ack"))
+            kind=self.rng.choice(options)
+            sample=self.rng.randrange(1000000)
+            if kind=="telemetry":
+                z=Host(100,9000)
+                self.add(udp(a,z,f"sample={sample:06d};status=ok;temperature={self.rng.randrange(15,30)}".encode()))
+                self.add(udp(z,a,b"ack"))
+            elif kind=="http":
+                z=Host(101,80)
+                path=self.rng.choice((b"/health",b"/index.html",b"/status",b"/assets/readme.txt"))
+                req=b"GET "+path+b" HTTP/1.1\r\nHost: office.example\r\nUser-Agent: TrainingClient/1.0\r\nAccept: text/plain\r\nConnection: close\r\n\r\n"
+                body=f"status=ok; request_id={sample:06d}".encode()
+                self.conversation(a,z,[(False,req),(True,response(body))])
+            elif kind=="dns":
+                z=Host(102,53)
+                name=self.rng.choice((b"office",b"status",b"files",b"docs"))
+                qname=bytes([len(name)])+name+b"\x07example\x00"
+                question=qname+struct.pack("!HH",1,1)
+                ident=self.rng.randrange(65536)
+                query=struct.pack("!6H",ident,0x0100,1,0,0,0)+question
+                answer=struct.pack("!6H",ident,0x8180,1,1,0,0)+question+b"\xc0\x0c"+struct.pack("!HHIH",1,1,60,4)+bytes((192,0,2,101))
+                self.add(udp(a,z,query));self.add(udp(z,a,answer))
+            elif kind=="ping":
+                z=Host(103,0)
+                body=f"health-check-{sample:06d}".encode()
+                self.add(icmp(a,z,8,body));self.add(icmp(z,a,0,body))
+            elif kind=="syslog":
+                z=Host(104,514)
+                self.add(udp(a,z,f"<14>1 2026-01-01T00:00:00Z office.example monitor - - - service healthy request={sample:06d}".encode()))
 
 def block(kind,body):
     body+=b"\x00"*((-len(body))%4)
@@ -191,7 +248,7 @@ def serialize(packets,fmt):
     else: raise ValueError("Unsupported format")
     return bytes(out)
 
-def generate(variant,difficulty,fmt,flag,decoy="",seed=12345,extra_noise=0):
+def generate(variant,difficulty,fmt,flag,decoy="",seed=12345,extra_noise=0,noise_profile="Telemetry",segment_mode="Preset",noise_override=None):
     if variant not in CATALOG or difficulty not in DIFFICULTIES: raise ValueError("Unknown challenge type or difficulty")
     if fmt not in ("pcap","pcapng"): raise ValueError("Choose PCAP or PCAPNG")
     for value in (flag,decoy):
@@ -199,16 +256,19 @@ def generate(variant,difficulty,fmt,flag,decoy="",seed=12345,extra_noise=0):
             raise ValueError("Flags must be at most 200 UTF-8 bytes, without control characters")
     if not flag.strip() or flag==decoy: raise ValueError("Enter a main flag and use a distinct decoy")
     if not isinstance(seed,int) or not 0<=seed<2**63: raise ValueError("Seed must be 0 to 2^63-1")
-    if not isinstance(extra_noise,int) or not 0<=extra_noise<=500: raise ValueError("Extra noise must be 0–500")
+    if not isinstance(extra_noise,int) or not 0<=extra_noise<=MAX_EXTRA_NOISE: raise ValueError(f"Extra noise must be 0–{MAX_EXTRA_NOISE}")
+    if noise_profile not in NOISE_PROFILES or segment_mode not in SEGMENTS: raise ValueError("Unknown noise profile or segmentation option")
+    if noise_override is not None and (not isinstance(noise_override,int) or not 0<=noise_override<=MAX_EXTRA_NOISE):raise ValueError(f"Noise override must be 0–{MAX_EXTRA_NOISE}")
     b=Builder(seed)
-    n=DIFFICULTIES[difficulty]+extra_noise
-    before=b.rng.randrange(n+1);b.noise(before)
+    n=0 if noise_profile=="None" else (DIFFICULTIES[difficulty] if noise_override is None else noise_override)+extra_noise
+    before=b.rng.randrange(n+1);b.noise(before,noise_profile)
     if decoy:
         b.conversation(Host(90,49000),Host(91,80),[(False,b"GET /draft HTTP/1.1\r\nHost: draft.example\r\n\r\n"),(True,response(decoy.encode(),b"X-Document-Status: draft\r\n"))])
     a,z=Host(10,42000),Host(11,80)
     f=flag.encode()
     get=b"GET /training HTTP/1.1\r\nHost: training.example\r\n\r\n"
-    chunks={"Easy":0,"Medium":0,"Hard":0,"Expert":13}
+    chunks={"Beginner":0,"Easy":0,"Medium":0,"Hard":0,"Advanced":64,"Expert":13,"Extreme":8}
+    if SEGMENTS[segment_mode] is not None:chunks[difficulty]=SEGMENTS[segment_mode]
     if variant.startswith("HTTP"):
         chunk=chunks[difficulty]
         if variant in ("HTTP form submission","HTTP multipart form","HTTP query parameter","HTTP request header","HTTP JSON request"):
@@ -242,6 +302,20 @@ def generate(variant,difficulty,fmt,flag,decoy="",seed=12345,extra_noise=0):
             elif variant=="HTTP PNG metadata":body=png_metadata(f);ct=b"image/png"
             elif variant=="HTTP XML attribute":body=('<record value="'+html.escape(flag,quote=True)+'"/>').encode();ct=b"application/xml"
             elif variant=="HTTP GZIP attachment":body=gzip.compress(f,mtime=0);ct=b"application/gzip";extra=b'Content-Disposition: attachment; filename="training.txt.gz"\r\n'
+            elif variant=="HTTP formatted JSON document":body=json.dumps({"record":"training","value":flag},ensure_ascii=False,indent=2).encode();ct=b"application/json"
+            elif variant=="HTTP TOML document":body=b"value = "+json.dumps(flag,ensure_ascii=False).encode()+b"\n";ct=b"application/toml"
+            elif variant=="HTTP INI document":body=b"[training]\r\nvalue="+f+b"\r\n";ct=b"text/plain"
+            elif variant=="HTTP BZIP2 attachment":body=bz2.compress(f);ct=b"application/x-bzip2";extra=b'Content-Disposition: attachment; filename="training.txt.bz2"\r\n'
+            elif variant=="HTTP XZ attachment":body=lzma.compress(f);ct=b"application/x-xz";extra=b'Content-Disposition: attachment; filename="training.txt.xz"\r\n'
+            elif variant=="HTTP TAR attachment":
+                stream=io.BytesIO()
+                with tarfile.open(fileobj=stream,mode="w") as archive:
+                    entry=tarfile.TarInfo("training.txt");entry.size=len(f);entry.mtime=0
+                    archive.addfile(entry,io.BytesIO(f))
+                body=stream.getvalue();ct=b"application/x-tar";extra=b'Content-Disposition: attachment; filename="training.tar"\r\n'
+            elif variant=="HTTP SVG document":body=('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="48"><desc>'+html.escape(flag)+'</desc></svg>').encode();ct=b"image/svg+xml"
+            elif variant=="HTTP JSON gzip response":body=gzip.compress(json_value(flag),mtime=0);ct=b"application/json";extra=b"Content-Encoding: gzip\r\n"
+            elif variant=="HTTP log document":body=b"2026-01-01 INFO training record="+f+b"\n";ct=b"text/plain"
             elif variant=="HTTP nested JSON document": body=json.dumps({"document":{"training":{"value":flag}}},ensure_ascii=False).encode();ct=b"application/json"
             elif variant=="HTTP Base64 document": body=base64.b64encode(f)
             elif variant=="HTTP hexadecimal document": body=f.hex().encode()
@@ -271,7 +345,10 @@ def generate(variant,difficulty,fmt,flag,decoy="",seed=12345,extra_noise=0):
         elif variant=="TCP XML conversation":body=xml_value(flag)
         elif variant=="TCP TSV conversation":body=tsv_value(flag)
         elif variant=="TCP UTF-16 document":body=b"\xff\xfe"+flag.encode("utf-16-le")
-        first,last=b.conversation(a,z,[(False,b"READ training document\r\n"),(True,body)],9 if variant=="TCP segmented response" else chunks[difficulty])
+        elif variant=="TCP formatted JSON response":body=json.dumps({"record":"training","value":flag},ensure_ascii=False,indent=2).encode()
+        elif variant=="TCP INI document":body=b"[training]\r\nvalue="+f+b"\r\n"
+        elif variant=="TCP little-endian document":body=struct.pack("<I",len(f))+f
+        first,last=b.conversation(a,z,[(False,b"READ training document\r\n"),(True,body)],9 if variant=="TCP segmented response" and segment_mode=="Preset" else chunks[difficulty])
     elif variant.startswith("UDP"):
         z=Host(11,9011);data=b"training_value="+f
         if variant=="UDP JSON records": data=json_value(flag)
@@ -282,6 +359,9 @@ def generate(variant,difficulty,fmt,flag,decoy="",seed=12345,extra_noise=0):
         elif variant=="UDP JSON array":data=json.dumps([{"record":"training","value":flag}],ensure_ascii=False).encode()
         elif variant=="UDP CBOR text":data=(bytes([0x60+len(f)]) if len(f)<24 else bytes([0x78,len(f)]))+f
         elif variant=="UDP length-prefixed record":data=struct.pack("!H",len(f))+f
+        elif variant=="UDP nested JSON record":data=json.dumps({"telemetry":{"value":flag}},ensure_ascii=False).encode()
+        elif variant=="UDP Base64 document":data=base64.b64encode(f)
+        elif variant=="UDP hexadecimal document":data=f.hex().encode()
         first=len(b.packets)+1;b.add(udp(a,z,data));last=first
     elif variant.startswith("DNS TXT"):
         z=Host(11,53);q,r=dns_txt(f,variant=="DNS TXT multi-field record")
@@ -345,10 +425,28 @@ def generate(variant,difficulty,fmt,flag,decoy="",seed=12345,extra_noise=0):
         first=len(b.packets)+1;b.add(udp(a,z,request));last=first
     elif variant=="ICMP echo payload":
         first=len(b.packets)+1;b.add(icmp(a,z,8,f));b.add(icmp(z,a,0,f));last=first+1
+    elif variant=="FTP help response":
+        z=Host(11,21)
+        first,last=b.conversation(a,z,[(True,b"220 training.example FTP ready\r\n"),(False,b"HELP\r\n"),(True,b"214-Training help\r\n "+f+b"\r\n214 End\r\n")],chunks[difficulty])
+    elif variant=="SMTP MIME text attachment":
+        z=Host(11,25)
+        msg=b"Subject: Training document\r\nMIME-Version: 1.0\r\nContent-Type: text/plain\r\nContent-Disposition: attachment; filename=training.txt\r\nContent-Transfer-Encoding: base64\r\n\r\n"+base64.encodebytes(f).replace(b"\n",b"\r\n")+b".\r\n"
+        first,last=b.conversation(a,z,[(True,b"220 mail.example ESMTP\r\n"),(False,b"EHLO training.example\r\n"),(True,b"250 OK\r\n"),(False,b"MAIL FROM:<sender@example.invalid>\r\n"),(True,b"250 OK\r\n"),(False,b"RCPT TO:<recipient@example.invalid>\r\n"),(True,b"250 OK\r\n"),(False,b"DATA\r\n"),(True,b"354 End with dot\r\n"),(False,msg),(True,b"250 Accepted\r\n")],chunks[difficulty],evidence=9)
     elif variant=="SMTP fictional message":
         z=Host(11,25)
         messages=[(True,b"220 mail.example ESMTP\r\n"),(False,b"EHLO training.example\r\n"),(True,b"250 OK\r\n"),(False,b"MAIL FROM:<sender@example.invalid>\r\n"),(True,b"250 OK\r\n"),(False,b"RCPT TO:<recipient@example.invalid>\r\n"),(True,b"250 OK\r\n"),(False,b"DATA\r\n"),(True,b"354 End with dot\r\n"),(False,b"Subject: Training message\r\n\r\n"+f+b"\r\n.\r\n")]
         first,last=b.conversation(a,z,messages,chunks[difficulty])
-    b.noise(n-before)
-    key={"variant":variant,"difficulty":difficulty,"format":fmt,"seed":seed,"main_flag":flag,"decoy_flag":decoy,"hint":CATALOG[variant],"packet_count":len(b.packets),"evidence_packet_start":first,"evidence_packet_end":last,"synthetic":True}
+    b.noise(n-before,noise_profile)
+    key={"variant":variant,"difficulty":difficulty,"format":fmt,"seed":seed,"main_flag":flag,"decoy_flag":decoy,"hint":CATALOG[variant],"packet_count":len(b.packets),"evidence_packet_start":first,"evidence_packet_end":last,"synthetic":True,"noise_profile":noise_profile,"background_flows":n,"segment_mode":segment_mode,"noise_override":noise_override,"extra_noise":extra_noise}
     return serialize(b.packets,fmt),key
+
+
+def preview_batch(variant,difficulty,fmt,flag,decoy,seed,extra_noise,noise_profile,segment_mode,noise_override,count,cancel=None):
+    if not isinstance(count,int) or not 1<=count<=20 or not isinstance(seed,int) or seed+count-1>=2**63:
+        raise ValueError("Batch must be 1–20 and seed must allow all batch entries")
+    total_packets=total_bytes=0
+    for i in range(count):
+        if cancel is not None and cancel.is_set():return None
+        blob,key=generate(variant,difficulty,fmt,flag,decoy,seed+i,extra_noise,noise_profile,segment_mode,noise_override)
+        total_bytes+=len(blob);total_packets+=key["packet_count"]
+    return total_bytes,total_packets
