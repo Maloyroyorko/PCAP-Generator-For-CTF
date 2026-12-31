@@ -1,7 +1,7 @@
 param([switch]$Install)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
-$version = '1.4.0'
+$version = '1.5.0'
 $setup = Join-Path $PSScriptRoot "release\WSI-PCAP-Generator-Setup-v$version.exe"
 $portable = Join-Path $PSScriptRoot 'dist\WSI-PCAP-Generator.exe'
 
@@ -38,7 +38,7 @@ Assert-Success 'Regression tests'
 
 Write-Host 'Step 3/4 - Build portable application'
 if (Test-Path -LiteralPath $portable) { Remove-Item -LiteralPath $portable }
-& $python -m PyInstaller --clean --noconfirm --onefile --windowed --name WSI-PCAP-Generator --icon wsi.ico --add-data 'wsi.ico;.' app.py
+& $python -m PyInstaller --clean --noconfirm --onefile --windowed --name WSI-PCAP-Generator --icon wsi.ico --add-data 'wsi.ico;.' --add-data 'logo.png;.' --add-data 'docs/manual.html;docs' app.py
 Assert-Success 'Portable EXE build'
 if (-not (Test-Path -LiteralPath $portable -PathType Leaf)) { throw 'Portable EXE is missing.' }
 

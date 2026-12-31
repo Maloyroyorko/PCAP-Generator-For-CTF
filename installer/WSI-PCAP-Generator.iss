@@ -1,5 +1,5 @@
 #define AppName "WSI PCAP CTF Generator"
-#define AppVersion "1.4.0"
+#define AppVersion "1.5.0"
 #define Publisher "Maloy Roy Orko | Web Security Insights"
 [Setup]
 AppId={{4B976694-A108-4CEE-A42D-791B093FD13A}
@@ -11,7 +11,7 @@ DefaultGroupName={#AppName}
 DisableDirPage=no
 PrivilegesRequired=lowest
 OutputDir=..\release
-OutputBaseFilename=WSI-PCAP-Generator-Setup-v1.4.0
+OutputBaseFilename=WSI-PCAP-Generator-Setup-v1.5.0
 SetupIconFile=..\wsi.ico
 UninstallDisplayIcon={app}\WSI-PCAP-Generator.exe
 Compression=lzma2

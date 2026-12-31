@@ -64,6 +64,7 @@ def payload(frame):
         return seg[(seg[12]>>4)*4:]
     if ip[9]==17:
         assert int.from_bytes(seg[4:6],"big")==len(seg)
+        assert checksum_valid(ip[12:20]+b"\x00\x11"+len(seg).to_bytes(2,"big")+seg)
         return seg[8:]
     if ip[9]==1:
         assert checksum_valid(seg)
@@ -86,7 +87,16 @@ class Tests(unittest.TestCase):
                         self.assertIn(b"FAKE{draft}",b"".join(contents))
                         self.assertGreaterEqual(key["evidence_packet_start"],1)
                         self.assertLessEqual(key["evidence_packet_end"],len(frames))
-                        if variant=="HTTP formatted JSON document":self.assertEqual(json.loads(p.split(b"\r\n\r\n",1)[1])["value"],flag)
+                        if variant in ("HTTP indexed document","HTTP indexed ZIP archive"):
+                            body=p.split(b"\r\n\r\n",1)[1]
+                            if variant=="HTTP indexed document":
+                                doc=json.loads(body)
+                            else:
+                                with zipfile.ZipFile(io.BytesIO(body)) as archive:
+                                    doc=json.loads(archive.read("index.json"))|json.loads(archive.read("records.json"))
+                            records={r["id"]:r["value"] for r in doc["records"]}
+                            self.assertEqual("".join(records[r] for r in doc["index"]),flag)
+                        elif variant=="HTTP formatted JSON document":self.assertEqual(json.loads(p.split(b"\r\n\r\n",1)[1])["value"],flag)
                         elif variant=="HTTP TOML document":self.assertEqual(json.loads(p.split(b"\r\n\r\n",1)[1].split(b" = ",1)[1]),flag)
                         elif variant=="HTTP BZIP2 attachment":self.assertEqual(bz2.decompress(p.split(b"\r\n\r\n",1)[1]),f)
                         elif variant=="HTTP XZ attachment":self.assertEqual(lzma.decompress(p.split(b"\r\n\r\n",1)[1]),f)
@@ -284,6 +294,95 @@ class Tests(unittest.TestCase):
             generate("HTTP response body","Hard","pcap","x"*200,puzzle=("AES-256-GCM",("Hex","Hex","Hex"),"In capture"))
         with self.assertRaises(ValueError):
             generate(*args,("Invalid",("None","None","None"),"In capture"))
+    def test_public_capture_only_solve(self):
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM,ChaCha20Poly1305
+        def solve(blob,fmt,kind):
+            streams={}
+            for frame in unpack_capture(blob,fmt):
+                data=payload(frame)
+                if frame[23]!=6 or not data:continue
+                src,dst=frame[26:30],frame[30:34]
+                sport,dport=struct.unpack_from("!HH",frame,34)
+                streams.setdefault((src,dst,sport,dport),bytearray()).extend(data)
+            documents={}
+            for (src,dst,sport,dport),data in streams.items():
+                if dport!=80 or not data.startswith(b"GET "):continue
+                path=bytes(data).split(b" ",2)[1].decode()
+                reply=bytes(streams.get((dst,src,dport,sport),b""))
+                if not reply.startswith(b"HTTP/1.1 200 OK"):continue
+                headers,body=reply.split(b"\r\n\r\n",1)
+                length=next(int(line.split(b":",1)[1]) for line in headers.split(b"\r\n") if line.lower().startswith(b"content-length:"))
+                assert len(body)==length
+                documents[path]=body
+            body=documents["/training"]
+            if kind=="plain":return body.decode()
+            if kind=="indexed":
+                with zipfile.ZipFile(io.BytesIO(body)) as archive:
+                    index=json.loads(archive.read("index.json"))["index"]
+                    records={r["id"]:r["value"] for r in json.loads(archive.read("records.json"))["records"]}
+                    value="".join(records[r] for r in index)
+            else:value=json.loads(body)["value"]
+            clue=json.loads(documents["/puzzle-clue.json"])
+            data=value.encode()
+            for layer in reversed(clue["encoding_layers"]):
+                if layer=="Hex":data=bytes.fromhex(data.decode())
+                elif layer=="Reverse text":data=data.decode()[::-1].encode()
+                elif layer=="Base32":data=base64.b32decode(data)
+                elif layer=="Base64":data=base64.b64decode(data)
+                else:raise AssertionError(layer)
+            if clue["cipher"]!="None":
+                key=bytes.fromhex(clue["key_hex"])
+                dec=AESGCM(key) if clue["cipher"]=="AES-256-GCM" else ChaCha20Poly1305(key)
+                data=dec.decrypt(bytes.fromhex(clue["nonce_hex"]),base64.b64decode(data),None)
+            return data.decode()
+        cases=[
+            ("plain","HTTP response body","Easy",None),
+            ("encoded","HTTP JSON document","Medium",("None",("Base64","None","None"),"In capture")),
+            ("encrypted","HTTP JSON document","Expert",("AES-256-GCM",("Base32","Reverse text","Hex"),"In capture")),
+            ("indexed","HTTP indexed ZIP archive","Extreme",("ChaCha20-Poly1305",("Hex","Base32","Reverse text"),"In capture")),
+        ]
+        for fmt in ("pcap","pcapng"):
+            for kind,variant,difficulty,options in cases:
+                flag="WSI{public_file_only_"+kind+"}"
+                blob,_=generate(variant,difficulty,fmt,flag,seed=4817,noise_profile="Mixed office",puzzle=options)
+                with tempfile.TemporaryDirectory() as folder:
+                    path=Path(folder)/("challenge."+fmt);path.write_bytes(blob)
+                    recovered=solve(path.read_bytes(),fmt,kind)
+                self.assertEqual(recovered,flag)
+                if kind!="plain":self.assertNotIn(flag.encode(),blob)
+    def test_background_protocol_validity(self):
+        from generator import Builder
+        builder=Builder(92151);builder.noise(200,"Mixed office")
+        frames=[frame for _,frame in builder.packets]
+        ntp_queries={};dns_queries={};ping_requests={};protocols=set()
+        for frame in frames:
+            data=payload(frame);proto=frame[23];src,dst=frame[26:30],frame[30:34]
+            if proto==17:
+                sport,dport=struct.unpack_from("!HH",frame,34)
+                if dport==123:
+                    self.assertEqual(len(data),48);self.assertEqual(data[0]&7,3)
+                    ntp_queries[(src,sport)]=data[40:48];protocols.add("NTP")
+                elif sport==123:
+                    self.assertEqual(len(data),48);self.assertEqual(data[0]&7,4)
+                    self.assertEqual(data[24:32],ntp_queries[(dst,dport)])
+                elif dport==53:
+                    dns_queries[(src,sport)]=data[:2]+data[12:];protocols.add("DNS")
+                elif sport==53:
+                    q=dns_queries[(dst,dport)];self.assertEqual(data[:2],q[:2]);self.assertTrue(data[12:].startswith(q[2:]))
+                elif dport==9000:
+                    record=json.loads(data);self.assertIn("temperature_c",record);protocols.add("telemetry")
+                elif dport==514:
+                    self.assertTrue(data.startswith(b"<14>1 "));protocols.add("Syslog")
+            elif proto==1:
+                ip_payload=frame[34:]
+                ident=ip_payload[4:8]
+                if ip_payload[0]==8:ping_requests[(src,dst,ident)]=data;protocols.add("ICMP")
+                else:self.assertEqual(data,ping_requests[(dst,src,ident)])
+            elif proto==6 and data.startswith(b"GET "):protocols.add("HTTP")
+        self.assertEqual(protocols,{"NTP","DNS","telemetry","Syslog","ICMP","HTTP"})
+        raw=b"".join(frames)
+        for marker in (b"puzzle-clue",b"WSI{",b"training_value",b"flag_puzzle"):
+            self.assertNotIn(marker,raw)
     def test_persistent_output_folder(self):
         from app import load_output_directory,save_output_directory,write_batch
         with tempfile.TemporaryDirectory() as d:

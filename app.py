@@ -8,13 +8,14 @@ import sys
 import tempfile
 import threading
 import time
+import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from puzzle import ENCODINGS, CIPHERS, CLUES
 from generator import CATALOG, DIFFICULTIES, NOISE_PROFILES, SEGMENTS, MAX_EXTRA_NOISE, generate, preview_batch
 
-VERSION="1.4.0"
+VERSION="1.5.0"
 
 def asset(name):
     return Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) / name
@@ -173,10 +174,22 @@ class Application:
         self.last_output=None
 
         header=tk.Frame(root,bg="#171717",padx=px(24),pady=px(8));header.pack(fill="x")
-        tk.Label(header,text="WSI",bg="#ffffff",fg="#171717",font=(font[0],21,"bold"),padx=px(10),pady=px(5)).pack(side="left",padx=(0,px(16)))
+        try:
+            photo=tk.PhotoImage(file=str(asset("logo.png")))
+            factor=max(1,round(photo.width()/px(44)))
+            self.brand_image=photo.subsample(factor,factor)
+            brand=tk.Label(header,image=self.brand_image,bg="#171717",cursor="hand2")
+        except tk.TclError:
+            brand=tk.Label(header,text="WSI",bg="#ffffff",fg="#171717",font=(font[0],21,"bold"),cursor="hand2")
+        brand.pack(side="left",padx=(0,px(12)))
+        brand.bind("<Button-1>",lambda _event:webbrowser.open("https://websecurityinsights.my.id/"))
         title=tk.Frame(header,bg="#171717");title.pack(side="left",fill="x",expand=True)
         tk.Label(title,text="PCAP CTF Generator",font=(font[0],19,"bold"),bg="#171717",fg="#ffffff").pack(anchor="w")
-        tk.Label(title,text="Maloy Roy Orko | Web Security Insights",font=(font[0],10),bg="#171717",fg="#e4e4e4").pack(anchor="w")
+        credit=tk.Label(title,text="Maloy Roy Orko | Web Security Insights",font=(font[0],10,"underline"),bg="#171717",fg="#e4e4e4",cursor="hand2")
+        credit.pack(anchor="w")
+        credit.bind("<Button-1>",lambda _event:webbrowser.open("https://websecurityinsights.my.id/"))
+        self.manual_button=ttk.Button(header,text="Manual",command=self.open_manual)
+        self.manual_button.pack(side="right",padx=(px(8),0))
         tk.Label(header,text="v"+VERSION,bg="#171717",fg="#ffffff",font=(font[0],11,"bold")).pack(side="right",padx=(px(8),0))
 
         footer=tk.Frame(root,bg="#ffffff",padx=px(16),pady=px(6));footer.pack(side="bottom",fill="x")
@@ -297,6 +310,13 @@ class Application:
         self.status.set("Output folder saved · Ready")
         return True
 
+    def open_manual(self):
+        page=asset("docs/manual.html")
+        if not page.is_file():
+            messagebox.showerror("Manual","The bundled manual is missing.");return
+        if not webbrowser.open(page.as_uri()):
+            messagebox.showinfo("Manual",str(page))
+
     def open_output(self):
         if self.last_output and self.last_output.is_dir():
             if sys.platform=="win32":os.startfile(str(self.last_output))
@@ -394,6 +414,15 @@ def main():
     root=tk.Tk();app=Application(root,config)
     if testing:
         root.update()
+        assert asset("logo.png").is_file() and asset("docs/manual.html").is_file()
+        assert hasattr(app,"brand_image")
+        opened=[];original_open=webbrowser.open
+        webbrowser.open=lambda url:opened.append(url) or True
+        try:
+            app.manual_button.invoke()
+        finally:
+            webbrowser.open=original_open
+        assert opened==[asset("docs/manual.html").as_uri()]
         def visible(widget):
             assert widget.winfo_viewable(), str(widget)
             x,y=widget.winfo_rootx(),widget.winfo_rooty()
@@ -407,7 +436,7 @@ def main():
         for geometry in (root.geometry(), f"{root.minsize()[0]}x{root.minsize()[1]}"):
             root.geometry(geometry);root.update()
             app.tabs.select(app.core);root.update()
-            for widget in (app.flag_entry,app.decoy_entry,app.difficulty_field,app.format_field,app.profile_field,app.noise_entry,app.preview_label,app.generate_button,app.open_button):
+            for widget in (app.flag_entry,app.decoy_entry,app.difficulty_field,app.format_field,app.profile_field,app.noise_entry,app.preview_label,app.generate_button,app.open_button,app.manual_button):
                 visible(widget)
             app.tabs.select(app.puzzle);root.update()
             for widget in (app.cipher_field,*app.layer_fields,app.clue_field,app.preview_label,app.generate_button):

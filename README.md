@@ -1,17 +1,17 @@
 <div align="center">
 
-<img src="logo.png" width="96" alt="WSI PCAP CTF Generator logo">
+<a href="https://websecurityinsights.my.id/"><img src="logo.png" width="96" alt="WSI PCAP CTF Generator logo"></a>
 
 # PCAP Generator for CTF
 
 **A standalone Windows tool for creating offline PCAP and PCAPNG challenges.**
 
-![Version](https://img.shields.io/badge/version-1.4.0-black)
+![Version](https://img.shields.io/badge/version-1.5.0-black)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-black)
-![Challenge%20types](https://img.shields.io/badge/challenges-80-black)
+![Challenge%20types](https://img.shields.io/badge/challenges-82-black)
 ![Formats](https://img.shields.io/badge/formats-PCAP%20%7C%20PCAPNG-black)
 
-**Developed by Maloy Roy Orko | [Web Security Insights](https://www.websecurityinsights.my.id/)**
+**Developed by Maloy Roy Orko | [Web Security Insights](https://websecurityinsights.my.id/)**
 
 [![Download Windows installer](https://img.shields.io/badge/Download-Windows%20Installer-black?logo=windows)](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/releases/download/v1.4.0/WSI-PCAP-Generator-Setup-v1.4.0.exe) [![Download portable EXE](https://img.shields.io/badge/Download-Portable%20EXE-black)](https://github.com/Maloyroyorko/PCAP-Generator-For-CTF/releases/download/v1.4.0/WSI-PCAP-Generator.exe) [![Installer script](https://img.shields.io/badge/Download-Installer%20Script-black?logo=powershell)](https://raw.githubusercontent.com/Maloyroyorko/PCAP-Generator-For-CTF/main/Install-WSI-PCAP-Generator.ps1)
 
@@ -56,7 +56,7 @@ The Windows x64 build is unsigned. Verify the downloaded checksums before runnin
 
 ## Features
 
-- 80 searchable challenge variants covering 20 application/protocol categories.
+- 82 searchable challenge variants covering 20 application/protocol categories.
 - Beginner, Easy, Medium, Hard, Advanced, Expert and Extreme complexity presets.
 - PCAP and PCAPNG capture formats with deterministic seeded generation.
 - Main flag and an optional distinct decoy flag.
@@ -78,6 +78,10 @@ Python with Tk/Tcl is required; runtime dependencies are standard library only.
 ```text
 python app.py
 ```
+
+## User manual
+
+[Read the complete user manual](docs/MANUAL.md) or select **Manual** in the desktop application.
 
 ## Create a challenge
 1. Filter by protocol or search the catalogue, then select a variant.
@@ -106,6 +110,8 @@ For source runs, install the pinned dependency with `python -m pip install -r re
 ## Challenge catalogue
 | Challenge | Intended player activity |
 |---|---|
+| HTTP indexed document | Join referenced values in index order. |
+| HTTP indexed ZIP archive | Extract the index and record documents; reconstruct the referenced values. |
 | HTTP response body | Read the response body. |
 | HTTP response header | Inspect the custom response header. |
 | HTTP JSON document | Read the JSON value in the response. |
@@ -202,13 +208,13 @@ For source runs, install the pinned dependency with `python -m pip install -r re
 | Background profile | Fictional traffic |
 |---|---|
 | Telemetry | UDP status records and acknowledgements |
-| Mixed office | HTTP, DNS, ICMP, telemetry, Syslog |
+| Mixed office | HTTP, DNS, ICMP, JSON telemetry, Syslog, NTP |
 | Web browsing | HTTP documents and DNS queries |
-| Service monitoring | HTTP health, ping, telemetry, Syslog |
+| Service monitoring | HTTP health, ping, JSON telemetry, Syslog, NTP |
 | DNS and ping | DNS A records and ICMP echo |
 | None | No background flows; overrides and extra flows are ignored |
 
-Set a base noise override from 0 to 1,500 and add 0–1,500 extra flows. Select preset or full-message, 128-, 64-, 32- or 16-byte stream segmentation. The optional decoy remains an ordinary fictional draft clue. No traffic is transmitted; all addresses and domains are fictional. The complexity presets are not measured solve-time ratings.
+Set a base noise override from 0 to 1,500 and add 0–1,500 extra flows. Select preset or full-message, 128-, 64-, 32- or 16-byte stream segmentation. The optional decoy remains an ordinary fictional draft clue. No traffic is transmitted; all addresses and domains are fictional. The complexity presets are not measured solve-time ratings. Background activity uses seeded, varied normal application records with no intentional flag clues, not captured production traffic.
 
 The live preview calculates actual serialized capture bytes and packet count for the entire batch in a background worker. A placeholder flag is used only for estimates when the main flag is blank. Organizer answer-sheet bytes and filesystem allocation overhead are excluded.
 
@@ -234,10 +240,11 @@ All IP addresses are in the documentation network 192.0.2.0/24. Domains use fict
 python -m unittest discover -s tests -v
 ```
 
-Tests cover all 1,120 variant/difficulty/format combinations, packet/block lengths, Ethernet/IP framing, IPv4/TCP/ICMP checksums, flag retrieval, decoys, deterministic output, input limits and equivalent packet contents across PCAP and PCAPNG. The Windows workflow checks portable and installed executable startup, GUI control visibility at default and minimum window sizes, protocol filtering, flag and noise preview updates, and generation through the interface, a custom-location silent installation and uninstallation. The regression suite also checks all traffic profiles and segment settings and compares the preview to actual saved capture bytes, and verifies organizer SHA-256 metadata and manifest against the saved PCAP and PCAPNG files. Independent Wireshark interoperability and interactive GUI checks are separate from the regression suite.
+Tests cover all 1,148 variant/difficulty/format combinations, packet/block lengths, Ethernet/IP framing, IPv4/TCP/UDP/ICMP checksums, flag retrieval, decoys, deterministic output, input limits and equivalent packet contents across PCAP and PCAPNG. The Windows workflow checks portable and installed executable startup, GUI control visibility at default and minimum window sizes, protocol filtering, flag and noise preview updates, and generation through the interface, a custom-location silent installation and uninstallation. The regression suite also checks all traffic profiles and segment settings and compares the preview to actual saved capture bytes, and verifies organizer SHA-256 metadata and manifest against the saved PCAP and PCAPNG files. Capture-only recovery tests solve eight representative generated challenges (four in each format) without organizer metadata and verify ordinary background protocol exchanges. Independent Wireshark interoperability and human solve-time testing are separate from the regression suite.
 
 ## Author
-**Maloy Roy Orko** — [Web Security Insights](https://www.websecurityinsights.my.id/) · [GitHub](https://github.com/Maloyroyorko)
+**Maloy Roy Orko** — [Web Security Insights](https://websecurityinsights.my.id/) · [GitHub](https://github.com/Maloyroyorko)
+
 
 
 

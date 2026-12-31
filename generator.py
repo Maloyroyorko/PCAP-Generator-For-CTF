@@ -12,6 +12,8 @@ import hashlib
 import zlib
 import json
 import random
+from datetime import datetime, timezone
+from email.utils import format_datetime
 import struct
 from dataclasses import dataclass
 from urllib.parse import urlencode
@@ -98,6 +100,8 @@ CATALOG = {
     "UDP hexadecimal document": "Decode the hexadecimal telemetry document.",
     "FTP help response": "Inspect the fictional FTP help text.",
     "SMTP MIME text attachment": "Read the attached fictional text document.",
+    "HTTP indexed document": "Join the values in the order specified by the document index.",
+    "HTTP indexed ZIP archive": "Extract the archive and use its index to join the referenced record values.",
 }
 DIFFICULTIES = {"Beginner":0,"Easy":3,"Medium":18,"Hard":65,"Advanced":100,"Expert":150,"Extreme":300}
 SEGMENTS = {"Preset":None,"Full message":0,"128-byte stream segments":128,"64-byte stream segments":64,"32-byte stream segments":32,"16-byte stream segments":16}
@@ -130,10 +134,12 @@ def tcp(src,dst,seq,ack,flags,data=b""):
     return ipv4(src,dst,6,seg)
 
 def udp(src,dst,data):
-    return ipv4(src,dst,17,struct.pack("!HHHH",src.port,dst.port,8+len(data),0)+data)
+    segment=struct.pack("!HHHH",src.port,dst.port,8+len(data),0)+data
+    check=checksum(src.ip+dst.ip+struct.pack("!BBH",0,17,len(segment))+segment) or 65535
+    return ipv4(src,dst,17,segment[:6]+struct.pack("!H",check)+segment[8:])
 
-def icmp(src,dst,kind,data):
-    p=struct.pack("!BBHHH",kind,0,0,42,1)+data
+def icmp(src,dst,kind,data,ident=42,seq=1):
+    p=struct.pack("!BBHHH",kind,0,0,ident,seq)+data
     return ipv4(src,dst,1,p[:2]+struct.pack("!H",checksum(p))+p[4:])
 
 def response(body, extra=b"", content_type=b"text/plain"):
@@ -194,43 +200,77 @@ class Builder:
     def noise(self,count,profile="Telemetry"):
         options={
             "Telemetry":("telemetry",),
-            "Mixed office":("http","dns","ping","telemetry","syslog"),
+            "Mixed office":("http","dns","ping","telemetry","syslog","ntp"),
             "Web browsing":("http","dns","http"),
-            "Service monitoring":("syslog","http","ping","telemetry"),
+            "Service monitoring":("syslog","http","ping","telemetry","ntp"),
             "DNS and ping":("dns","ping"),
             "None":(),
         }[profile]
-        if not options:return
-        for i in range(count):
+        for _ in range(count):
+            if not options:return
             a=Host(self.rng.randrange(20,80),self.rng.randrange(20000,60000))
             kind=self.rng.choice(options)
             sample=self.rng.randrange(1000000)
+            moment=datetime.fromtimestamp(self.time/1_000_000,timezone.utc)
+            stamp=moment.strftime("%Y-%m-%dT%H:%M:%SZ")
             if kind=="telemetry":
                 z=Host(100,9000)
-                self.add(udp(a,z,f"sample={sample:06d};status=ok;temperature={self.rng.randrange(15,30)}".encode()))
-                self.add(udp(z,a,b"ack"))
+                record={"device":f"sensor-{a.n}","timestamp":stamp,"sequence":sample,
+                        "temperature_c":round(self.rng.uniform(18,27),1),"humidity_pct":self.rng.randrange(35,66),"battery_pct":self.rng.randrange(55,101)}
+                self.add(udp(a,z,json.dumps(record,separators=(",",":")).encode()))
+                self.add(udp(z,a,json.dumps({"sequence":sample,"status":"accepted"},separators=(",",":")).encode()))
             elif kind=="http":
                 z=Host(101,80)
-                path=self.rng.choice((b"/health",b"/index.html",b"/status",b"/assets/readme.txt"))
-                req=b"GET "+path+b" HTTP/1.1\r\nHost: office.example\r\nUser-Agent: TrainingClient/1.0\r\nAccept: text/plain\r\nConnection: close\r\n\r\n"
-                body=f"status=ok; request_id={sample:06d}".encode()
-                self.conversation(a,z,[(False,req),(True,response(body))])
+                path,body,ctype=self.rng.choice((
+                    (b"/",b"<!doctype html><html><title>Office services</title><body><h1>Employee portal</h1><p>Service available.</p></body></html>",b"text/html; charset=utf-8"),
+                    (b"/robots.txt",b"User-agent: *\r\nDisallow: /internal/\r\n",b"text/plain"),
+                    (b"/api/status",json.dumps({"status":"ok","uptime_seconds":self.rng.randrange(3600,864000),"active_sessions":self.rng.randrange(1,80)}).encode(),b"application/json"),
+                    (b"/assets/site.css",b"body { font-family: sans-serif; margin: 2rem; }",b"text/css"),
+                    (b"/health",b"OK\n",b"text/plain"),
+                    (b"/api/inventory",json.dumps({"items":[{"sku":"PAPER-A4","available":self.rng.randrange(1,200)},{"sku":"TONER-BK","available":self.rng.randrange(1,25)}]}).encode(),b"application/json")))
+                user_agent=self.rng.choice((b"Mozilla/5.0",b"OfficeClient/2.1",b"HealthMonitor/1.0"))
+                req=b"GET "+path+b" HTTP/1.1\r\nHost: office.example\r\nUser-Agent: "+user_agent+b"\r\nAccept: */*\r\nConnection: close\r\n\r\n"
+                extra=b"Date: "+format_datetime(moment,usegmt=True).encode()+b"\r\nCache-Control: no-cache\r\n"
+                self.conversation(a,z,[(False,req),(True,response(body,extra,ctype))])
             elif kind=="dns":
                 z=Host(102,53)
-                name=self.rng.choice((b"office",b"status",b"files",b"docs"))
+                name,target=self.rng.choice(((b"office",101),(b"files",101),(b"logs",104),(b"time",105),(b"sensors",100)))
                 qname=bytes([len(name)])+name+b"\x07example\x00"
                 question=qname+struct.pack("!HH",1,1)
                 ident=self.rng.randrange(65536)
                 query=struct.pack("!6H",ident,0x0100,1,0,0,0)+question
-                answer=struct.pack("!6H",ident,0x8180,1,1,0,0)+question+b"\xc0\x0c"+struct.pack("!HHIH",1,1,60,4)+bytes((192,0,2,101))
+                answer=struct.pack("!6H",ident,0x8180,1,1,0,0)+question+b"\xc0\x0c"+struct.pack("!HHIH",1,1,self.rng.choice((60,300,900)),4)+bytes((192,0,2,target))
                 self.add(udp(a,z,query));self.add(udp(z,a,answer))
             elif kind=="ping":
-                z=Host(103,0)
-                body=f"health-check-{sample:06d}".encode()
-                self.add(icmp(a,z,8,body));self.add(icmp(z,a,0,body))
+                z=Host(self.rng.choice((101,102,103,104,105)),0)
+                body=struct.pack("!Q",self.time)+bytes(range(self.rng.choice((16,24,48))))
+                ident,seq=self.rng.randrange(65536),self.rng.randrange(1,1000)
+                self.add(icmp(a,z,8,body,ident,seq));self.add(icmp(z,a,0,body,ident,seq))
             elif kind=="syslog":
                 z=Host(104,514)
-                self.add(udp(a,z,f"<14>1 2026-01-01T00:00:00Z office.example monitor - - - service healthy request={sample:06d}".encode()))
+                process,message=self.rng.choice((("scheduler","backup completed"),("web","health probe returned 200"),("inventory","stock reconciliation completed"),("worker","scheduled job completed"),("network","interface link is up")))
+                self.add(udp(a,z,f"<14>1 {stamp} office-{a.n}.example {process} {self.rng.randrange(100,9000)} - - {message}; duration_ms={self.rng.randrange(1,900)}".encode()))
+            elif kind=="ntp":
+                z=Host(105,123)
+                def ntp_time(microseconds):
+                    sec,fraction=divmod(microseconds,1_000_000)
+                    return struct.pack("!II",sec+2208988800,(fraction<<32)//1_000_000)
+                origin=ntp_time(self.time)
+                client=bytes((0x23,0,6,0xec))+bytes(36)+origin
+                self.add(udp(a,z,client))
+                receive=ntp_time(self.time)
+                transmit=ntp_time(self.time+500)
+                server=bytes((0x24,2,6,0xec))+struct.pack("!II",128,256)+b"\xc0\x00\x02\x69"+ntp_time(self.time-1_000_000)+origin+receive+transmit
+                self.add(udp(z,a,server))
+
+def indexed_document(value,rng):
+    count=min(5,len(value))
+    ids=rng.sample(range(10000,99999),count+4)
+    reference=[f"R-{n}" for n in ids[:count]]
+    records=[{"id":reference[i],"value":value[i*len(value)//count:(i+1)*len(value)//count]} for i in range(count)]
+    records.extend({"id":f"R-{n}","value":rng.choice(("inventory received","invoice approved","shipment scheduled","record archived"))} for n in ids[count:])
+    rng.shuffle(records)
+    return {"record":"indexed document","index":reference,"records":records}
 
 def block(kind,body):
     body+=b"\x00"*((-len(body))%4)
@@ -294,7 +334,18 @@ def generate(variant,difficulty,fmt,flag,decoy="",seed=12345,extra_noise=0,noise
             first,last=b.conversation(a,z,[(False,request),(True,response(b"received"))],chunk,evidence=0)
         else:
             extra=b"";body=f;ct=b"text/plain"
-            if variant=="HTTP response header": extra=b"X-Training-Value: "+f+b"\r\n";body=b"training document"
+            if variant in ("HTTP indexed document","HTTP indexed ZIP archive"):
+                document=indexed_document(flag,b.rng)
+                if variant=="HTTP indexed document":
+                    body=json.dumps(document,ensure_ascii=False).encode();ct=b"application/json"
+                else:
+                    stream=io.BytesIO()
+                    with zipfile.ZipFile(stream,"w",zipfile.ZIP_DEFLATED) as archive:
+                        for filename,contents in (("index.json",{"index":document["index"]}),("records.json",{"records":document["records"]})):
+                            entry=zipfile.ZipInfo(filename,date_time=(2020,1,1,0,0,0))
+                            archive.writestr(entry,json.dumps(contents,ensure_ascii=False).encode(),compress_type=zipfile.ZIP_DEFLATED)
+                    body=stream.getvalue();ct=b"application/zip";extra=b'Content-Disposition: attachment; filename="records.zip"\r\n'
+            elif variant=="HTTP response header": extra=b"X-Training-Value: "+f+b"\r\n";body=b"training document"
             elif variant=="HTTP JSON document": body=json_value(flag);ct=b"application/json"
             elif variant=="HTTP JSON array":body=json.dumps([{"record":"training","value":flag}],ensure_ascii=False).encode();ct=b"application/json"
             elif variant=="HTTP JSON lines document":body=json_value(flag)+b"\n";ct=b"application/x-ndjson"
