@@ -1,0 +1,23 @@
+name: Publish release notes
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/release-notes/*.md'
+      - '.github/workflows/release-notes.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  notes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update published release descriptions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for version in v1.1.0 v1.2.0 v1.3.0; do
+            gh release edit "$version" --notes-file "docs/release-notes/$version.md"
+          done
